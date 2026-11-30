@@ -1,0 +1,6 @@
+## Interface: 20506, 16001
+## Title: PixelState
+## Notes: Encodes player and target state as a grid of colored pixels in the bottom-left corner.
+## Version: 1.5
+
+PixelState.lua
