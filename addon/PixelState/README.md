@@ -20,7 +20,8 @@ Enable PixelState on the character select AddOns screen.
 ## Layout
 
 The squares form a grid 64 wide and 6 tall in the bottom-left corner of the
-screen, its bottom row on the bottom edge. The top-left corner is left free
+screen, 6 pixels in from the left and bottom edges (`MARGIN`), so neither it
+nor the panel on it touches an edge. The top-left corner is left free
 because other addons draw there: WoW AI's message strip would cover the grid.
 Each square is a single screen pixel (`BLOCK_SIZE` in `PixelState.lua`), so
 the whole grid is 64 x 6 pixels. Squares are numbered along the rows from the
@@ -33,7 +34,7 @@ y = screen height - 6 + floor(N / 64)
 
 Square 0, the grid's top-left pixel, is always on: it is the anchor a reader finds
 the rest from. Only squares that carry data are drawn, so most of the grid
-shows the game: the top row up to square 38, and below it one run of eight
+shows the game: the top row, and below it one run of eight
 pixels for each debuff the addon can read on your target.
 
 There are two kinds of square:
@@ -185,7 +186,7 @@ for each square of the field, in order:
 
 | Square | Holds |
 |---|---|
-| 7 | Version, currently 3 |
+| 7 | Version, currently 3 (it runs 1 to 7 and starts again; 2 followed 7) |
 | 8-9 | Your class ID, 6 bits |
 | 10 | Red: in a party or raid. Green: in a raid. Blue: you have a target |
 | 11 | Red: target is dead. Green: target can be attacked. Blue: target is casting or channelling |
@@ -198,9 +199,42 @@ for each square of the field, in order:
 | 22-29 | Debuff checksum, 24 bits |
 | 30 | White while squares 31 to 37 hold the health thermometer, black otherwise |
 | 31-37 | Target health thermometer, when the game withholds the health |
-| 38 | Red: you have a focus. Green: focus is a player |
-| 39-63 | Unused, not drawn |
+| 38 | Focus. Red: you have a focus. Green: it is a player. Blue: it can be attacked |
+| 39 | Focus. Red: dead. Green: elite, rare elite or a boss. Blue: in range of `RANGE_SPELL` |
+| 40-41 | The unit under the mouse (`mouseover`), as squares 38 and 39 |
+| 42 | Red: you are dead or a ghost. Green: a Felhunter is out (Spell Lock is known as a pet spell). Blue: a Succubus is out (Seduction is known as a pet spell) |
+| 43 | How many of your tracked casts have finished, mod 8. A change means one more went off |
+| 44 | Which tracked spell that last cast was: 1 Curse of Tongues, 2 Curse of the Elements, 3 Curse of Weakness, 4 Corruption, 5 Bane of Agony; 0 before the first |
+| 45 | Red: the mouseover is a living enemy. Green: the target is a living enemy |
+| 46 | Target serial, 0 to 7: changes each time your target does |
+| 47 | Mouseover serial, 0 to 7: changes each time the unit under the mouse does |
+| 48-51 | Not enough mana, one bit per main action bar button 1 to 12 (the keys 1 to 9, 0, - and =) on the bar page shown now: button 1 is square 48 red, button 12 square 51 blue. From `IsUsableAction`, which WoW Forever does not withhold |
+| 52-54 | Casts of the target, the focus and the mouseover, in turn. Red: casting. Green: channelling |
+| 55-57 | White while that unit's cast or channel can be interrupted, black otherwise |
+| 58-60 | Your mana percent, 0 to 100, as one 9-bit number, rounded as the personal resource display shows it |
+| 61 | Focus serial, 0 to 7: changes each time your focus does |
+| 62 | Red: you are casting a Summon demon spell (Summon Imp, Voidwalker, Succubus or Felhunter, any rank), from `UnitCastingInfo`, which never hides your own cast. Outside the checksum |
+| 63 | The game says the pet cannot reach the unit with its Spell Lock, or a Succubus with its Seduction (measured from the pet). Red: the target. Green: the focus. Blue: the mouseover. Set only on a plain no from `C_Spell.IsSpellInRange` with the rank the pet knows; a withheld or missing answer, and neither pet, read black. Outside the checksum |
 | 64-383 | 40 debuff slots of 8 squares each |
+
+Squares 52 to 60 carry what clients with secret values hide from addons but
+still let them draw, so a reader gets it as bits instead of text. Another
+unit's cast is secret, but a secret may still be tested for being there, so
+whether a unit casts or channels is known; whether it can be interrupted is
+painted by the client from the secret answer (`SetAlphaFromBoolean`). Your own
+mana is secret even out of combat; each of its squares is painted from a
+colour curve (`UnitPowerPercent`), as the health thermometer is. Read 52 to 60
+in any order: they are outside the checksums. Square 11 blue, the target
+casting, uses the same test, so it holds for enemies too.
+
+Squares 45 to 47 and 61 are painted in the same pass as the [text panel](#the-text-panel),
+outside the checksum. While a unit's serial holds still, its panel row still
+names the same unit, so a reader can keep what it read from the row instead of
+reading it again; class, creature type and name never change for a unit.
+
+Squares 43 and 44 are outside the checksum. Read 43, then 44, then 43 again,
+and keep the pair only when 43 held still. Your own casts are never withheld,
+so these work in combat; any rank counts, as spells are matched by name.
 
 Everything about the target reads 0 with no target. A yes or no the game
 withholds from addons reads no. The two "known" bits in square 13 tell a
@@ -216,11 +250,26 @@ and both checksums match. The "debuffs known" bit in square 13 was added
 without a version change: it was always 0 before, so a reader that ignores it
 still decodes everything else, but cannot tell unknown debuffs from none.
 
-Version 3 added square 38, whether you have a focus and whether it is a
-player, under the state checksum, and the [text panel](#the-text-panel). An
-older addon leaves square 38 to the game, so read it only from version 3: the
-game's own pixels there can be any colour. Version 2 had a seated bit in
-square 38, which never changed on this client and was dropped.
+The version is one 3-bit square, so it counts 1 to 7 and then starts again
+at 1: never bump it to 8, which reads as 0. A reader only ever needs to know
+the current number. In order:
+
+| Version | Added |
+|---|---|
+| 2 (first cycle) | A seated bit in square 38; it never changed on this client and was dropped |
+| 3 (first cycle) | Squares 38 to 42 (focus, mouseover, dead) under the state checksum; squares 43 to 60 outside it (tracked casts, living-enemy flags, serials, mana bits, casts, mana); the [text panel](#the-text-panel) |
+| 4 | The Felhunter bit in square 42, the focus serial in square 61, and the seven-row flat panel; the panel moved up with its height |
+| 7 | Square 62: you casting a Summon demon spell, so a second press of a summon macro cannot `/stopcasting` it |
+| 2 (second cycle) | Square 63: the Felhunter out of Spell Lock range, measured from the pet |
+| 3 (second cycle, current) | Square 42 blue, a Succubus out; square 63 answers for Seduction while one is |
+
+An older addon leaves newer squares to the game, whose own pixels there can
+be any colour, so read a square only from the version that added it.
+
+Which pet is out comes from the pet's spells: `IsSpellKnown(id, true)` with
+Spell Lock's ranks (19244, 19647) for a Felhunter and Seduction's (6358) for a
+Succubus. On WoW Forever `C_SpellBook.IsSpellKnown` has no pet spell bank and
+answers no for every pet spell, so the old global is the one that works.
 
 ### Squares 8 and 9: class
 
@@ -311,7 +360,7 @@ Both are the sum of `N * value` over the squares they cover, where N is the
 square's number:
 
 ```
-state_checksum  = sum of N * value[N] for N = 7 to 17 and 38
+state_checksum  = sum of N * value[N] for N = 7 to 17 and 38 to 42
 debuff_checksum = sum of N * value[N] for N = 16, 17 and 64 to 383
 ```
 
@@ -321,7 +370,7 @@ so there is no modulo. If a sum you compute doesn't match, throw that sample
 away: the read caught the screen mid-redraw.
 
 There are two so that a reader wanting only class or target state reads
-squares 7 to 21 and 38 and skips the 320 debuff squares. The debuff count is under
+squares 7 to 21 and 38 to 42 and skips the 320 debuff squares. The debuff count is under
 both. Multiplying by the square's number makes the sum change when a value
 moves to another square, such as debuffs shifting down a slot when one
 expires, which a plain sum would miss.
@@ -332,33 +381,73 @@ Clients with secret values, such as WoW Forever, withhold some values from
 addons: another player's class, name and creature type in a battleground,
 among others. An addon cannot compare, count or encode a withheld value, so
 it cannot become bits. A text box can still display it, so the panel draws
-these values as white text on black for a reader to recognize (OCR).
+these values as white text on a flat near-black for a reader to recognize
+(OCR).
 
-The panel is 330 x 36 pixels, its bottom edge 2 pixels above the grid's top
-row, so its top-left pixel is 38 pixels above square 0. It has three rows of
-12 pixels, from the top your target, your focus and the unit under the mouse
-(`mouseover`), in the client's narrow number font at 10 pixels: smaller sizes
-misread in testing. Each row has four
-cells, starting at these x offsets from the panel's left edge:
+The panel is a flat frame sitting on the grid's top row, flush with its
+left edge, 276 x 94 pixels: a 1 pixel grey hairline round a near-black body
+(#101214). Inside it is the text, 266 x 84 pixels, 5 pixels in from each
+edge: its top-left pixel is 89 pixels above square 0 and 5 to its right.
+Nothing but glyphs sits behind the text, so the OCR sees white on one flat
+colour. It has seven rows of 12 pixels, in Roboto Condensed at 10 pixels, a
+narrow face the addon carries (SIL OFL, its licence beside it), so the panel
+reads the same whatever fonts a player installs over the game's own:
+
+| Row | Holds |
+|---|---|
+| 1 | Your target: class, creature type, name |
+| 2 | The unit under the mouse (`mouseover`): class, creature type, name |
+| 3 | Your focus: class, creature type, name |
+| 4 | Whoever your last tracked cast landed on |
+| 5 | The name of what your target is casting or channelling |
+| 6 | The same for the mouseover |
+| 7 | The same for the focus |
+
+Row 4 holds one name, at x 2: whoever your last tracked cast (squares 43 and
+44) landed on, whichever key cast it, or `NONE` before the first. It changes
+together with square 43, so read it once 43 has moved. Rows 5 to 7 hold one
+spell name each, at x 2, drawn from the name the game keeps secret for other
+units, or `NONE` with no cast; squares 52 to 57 say whether the cast can be
+interrupted. Each unit row has three cells, starting at these x offsets from
+the panel's left edge:
 
 | x | Cell | Values |
 |---|---|---|
 | 2 | Class | The class token: `WARRIOR`, `PALADIN`, `HUNTER`, `ROGUE`, `PRIEST`, `SHAMAN`, `MAGE`, `WARLOCK`, `DRUID` |
-| 92 | Creature type | `Humanoid`, `Beast`, `Totem`, `Undead` and so on, in the client's language |
-| 180 | Cast | The spell ID being cast or channelled |
-| 233 | Name | The unit's name; last because NPC names hold spaces |
+| 61 | Creature type | `Humanoid`, `Beast`, `Totem`, `Undead` and so on, in the client's language |
+| 144 | Name | The unit's name; last because NPC names hold spaces |
 
-A cell reads `NONE` when there is nothing to show (no such unit, not casting)
-and `?` when the game refused the read itself. NPCs and pets have a class too,
-so check square 12 red (target is a player) or square 38 green (focus is a
-player) before treating it as a player's class.
+Each column is its longest value plus a 16 pixel gap, which the OCR reads as a
+word break: `WARRIOR` is 43 pixels and `Non-combat Pet` 67. The name has 120,
+room for a totem's (`Strength of Earth Totem`, 101); a longer one is cut with
+`...`, and so is the last-cast name. A cell reads `NONE` when there is nothing
+to show (no such unit) and `?` when the game refused the read itself. NPCs and
+pets have a class too, so check square 12 red (target is a player), square
+40 green (mouseover) or square 38 green (focus) before treating it as a
+player's class.
+
+### Measuring a reader
+
+`/pixelstate show` draws fixed text in the panel instead of the live units:
+thirteen values separated by `;`, the target's class, type and name, the
+mouseover's, the focus's, then the last-cast name, then the target's,
+mouseover's and focus's cast names, as in
+`/pixelstate show WARRIOR;Beast;Morvek;MAGE;Undead;Zul'jin;PRIEST;Humanoid;Anna;Xy;Frostbolt;NONE;Holy Fire`.
+`/pixelstate live` goes back. Measured this way with GCD Goblin's reader (one
+OCR pass per row at 3 times size, words to cells by their centre), 12 sets
+covering every class and creature type and ten names, five reads each: class
+and creature type 120 of 120, names 120 of 180. The names misread are OCR
+lookalikes, the same on every read: an apostrophe dropped (`Zuljin`), `ll`
+read as `l`, `û` as `ü`, a short name's capital as lower case. A 9 pixel
+monospace face with one-character gaps read class and type only 100 of 120,
+its cells merging, and 4 times size did not help the names.
 
 The panel is redrawn with the grid, every 0.05 seconds. Read a row in one
 OCR pass and assign words to cells by their x position, not their order: a
 cell can be empty of words when the OCR misses it. Snap class and creature
-type to their known words and reject anything else, accept only digits for the
-cast, and treat the name as best effort: it is the one cell with no fixed
-vocabulary to check against.
+type to their known words and reject anything else, snap a cast name to the
+spells you expect, and treat a unit's name as best effort: it is the one cell
+with no fixed vocabulary to check against.
 
 ## Keeping colors exact
 

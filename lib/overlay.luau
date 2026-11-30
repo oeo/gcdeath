@@ -9,29 +9,34 @@
 -- bottom-anchored column grows upward from the bottom edge instead of down
 -- from the top, which is what puts the strip lowest and the menu above it.
 --
--- The PixelState grid lives in the game's bottom-left corner: 64 by 6 pixels
--- with its bottom row on the bottom edge (addon/PixelState/README.md; measured
--- at y 1402..1407 on a 1440-tall display whose work area ends at 1408). A
--- bottom-anchored strip at PAD 10 therefore ends at y 1397, which clears that
--- grid by 5 pixels, and the notice and menu stack above it. Nothing here may
--- cover the grid: the script reads it.
+-- The PixelState grid and its text panel live in the game's bottom-left
+-- corner, their top 106 pixels up (addon/PixelState/README.md). The addon
+-- draws them in physical pixels at any resolution or UI scale, so "Bottom
+-- left" starts the column PANEL_CLEARANCE up, clear of both. Nothing here may
+-- cover them: the script reads them.
 
 local overlay = {}
 
--- WoW's own colours on the Rebind theme, whose background, border and shadow
--- it keeps: only the documented colour roles are set.
-local GOLD = table.clone(rb.overlay.themes.rebind)
-GOLD.text = "#F2E8CF"
-GOLD.dim = "#B8A67E"
-GOLD.faint = "#6F6450"
-GOLD.accent = "#FFD100" -- WoW gold
-GOLD.positive = "#1EFF00" -- WoW uncommon quality
-GOLD.warning = "#FF8000" -- WoW legendary quality
-GOLD.danger = "#FF2020" -- WoW error text
+-- Flat greys matching the PixelState panel, square and shadowless, with one
+-- saturated colour per state.
+local CLINICAL = table.clone(rb.overlay.themes.rebind)
+CLINICAL.surface = "#101214"
+CLINICAL.text = "#FFFFFF"
+CLINICAL.dim = "#8B939C"
+CLINICAL.faint = "#4B525A"
+CLINICAL.accent = "#E6E8EB"
+CLINICAL.positive = "#30D158"
+CLINICAL.warning = "#FFB020"
+CLINICAL.danger = "#FF453A"
+CLINICAL.border = "#3A3F46"
+CLINICAL.border_width = 1
+CLINICAL.radius = 0
+CLINICAL.shadow = 0
+CLINICAL.select = "#FFFFFF1A"
 
 -- the Colours choices in Options
 local THEMES = {
-  ["Goblin gold"] = GOLD,
+  Clinical = CLINICAL,
   Rebind = "rebind",
   Catppuccin = "catppuccin",
   ["Tokyo Night"] = "tokyo-night",
@@ -44,6 +49,7 @@ local THEMES = {
 -- notices come and go and never overlaps one.
 local PAD = 10
 local STRIP_H = 32
+local PANEL_CLEARANCE = 110
 local NOTICE_H = 180
 local GAP = 8
 
@@ -62,22 +68,23 @@ local PLACES = {
   ["Top left"] = { anchor = "top-left", offset_y = 0 },
   ["Top left, lower"] = { anchor = "top-left", offset_y = 96 },
   ["Top right"] = { anchor = "top-right", offset_y = 0 },
-  ["Bottom left"] = { anchor = "bottom-left", offset_y = 0 },
+  ["Bottom left"] = { anchor = "bottom-left", offset_y = PANEL_CLEARANCE },
   ["Bottom right"] = { anchor = "bottom-right", offset_y = 0 },
   Top = { anchor = "top-left", offset_y = 0 },
   ["Top, lower"] = { anchor = "top-left", offset_y = 96 },
-  Bottom = { anchor = "bottom-left", offset_y = 0 },
+  Bottom = { anchor = "bottom-left", offset_y = PANEL_CLEARANCE },
 }
--- None of the overlays is capturable: programs that read the game's pixels,
--- such as WoW AI's strip reader in the top-left corner, see the game under
--- them. They are left out of screenshots and recordings too.
+-- Every overlay is capturable, so screenshots and recordings show them as the
+-- player sees them. None covers the PixelState grid or the panel's text rows,
+-- which the script reads from the screen.
 
 -- what overlay.style() last chose
 local theme_name, place_name = nil, nil
 local theme, place = nil, nil
 
 -- The status strip: one line, a string or a list of spans ({ text, colour
--- role, bold }), that stays until the next one.
+-- role, bold }), that stays until the next one. { set, remove } either way it
+-- is drawn.
 local strip = nil
 
 local function remove_strip()
@@ -88,15 +95,16 @@ local function remove_strip()
 end
 
 -- Sets the colours and the place of everything shown from now on, by their
--- names in Options. status.set takes text only, so a change removes the
--- strip and the next overlay.status() builds it anew; a notice or menu
--- already open keeps its old look.
+-- names in Options. status.set takes text only, so a change removes the strip
+-- and the next overlay.status() builds it anew; a notice or menu already open
+-- keeps its old look.
 function overlay.style(new_theme, new_place)
   if new_theme == theme_name and new_place == place_name then
     return
   end
   theme_name, place_name = new_theme, new_place
-  theme, place = THEMES[new_theme], PLACES[new_place]
+  theme = THEMES[new_theme]
+  place = PLACES[new_place]
   remove_strip()
 end
 
@@ -113,6 +121,7 @@ function overlay.status(text)
       offset_x = PAD,
       offset_y = place.offset_y + PAD,
       display = "active",
+      capturable = true,
     })
   end
 end
@@ -145,6 +154,7 @@ function overlay.notice(kind, title, detail, meta)
     offset_x = PAD,
     offset_y = place.offset_y + PAD + STRIP_H + GAP,
     display = "active",
+    capturable = true,
   })
 end
 
@@ -171,6 +181,7 @@ local function open_menu(build, index)
     -- wide enough that the longest row's hint does not run into its label
     width = 520,
     display = "active",
+    capturable = true,
     on_close = function()
       menu = nil
     end,

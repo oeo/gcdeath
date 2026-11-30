@@ -14,6 +14,27 @@ Classic.
 - **Target health and Execute alert**: the status strip shows your enemy
   target's health, a red **EXECUTE** when it drops into execute range, and
   **CASTING** while it casts, so you know when to interrupt.
+- **Clear focus on death**: when your focus dies, or you die, presses your
+  `/clearfocus` macro's key once. Off until you turn it on.
+- **Mana fallback**: a key you list presses another instead while its spell
+  lacks the mana, such as 1 casting Life Tap when Shadow Bolt cannot go.
+- **Smart curse** (Warlock): one key casts the right curse, Corruption, Bane of
+  Agony at your mouseover or target. Off until you turn it on.
+- **Spell Lock** (Warlock): your Spell Lock keys go to WoW only when the unit
+  is worth locking: never a Warrior, Hunter or Rogue player, or a bait cast; a
+  Paladin, Priest, Druid or Shaman player any time; anyone else while casting
+  something that can be interrupted; never while the Felhunter is out of
+  range. With a Succubus out the same keys Seduce, and go only at a Humanoid
+  in her range. Off until you turn it on.
+- **Life Tap guard** (Warlock): your Life Tap key (**Left Shift+2**) goes to
+  WoW only at or below 70% mana, so you never tap health away for mana you
+  do not need.
+- **Fel Domination guard** (Warlock): while you are casting a summon, your
+  summon keys (**Left Ctrl+1**, **2**, **3** and **E**) do nothing, so a
+  second press cannot `/stopcasting` the summon already under way.
+- **Totem attack** (Warlock): your pet-attack key sends the pet at a Tremor
+  Totem under the mouse, else at a totem you have targeted. Off until you
+  turn it on.
 - **Leave group**: press **F7** twice to say goodbye in party chat and leave
   the group.
 - **Quick commands**: your own keys that each send one chat line, such as
@@ -23,7 +44,9 @@ Classic.
   right-drag, so you are not logged out. Off until you turn it on.
 - **Windows key guard**: the Windows keys do nothing while WoW is focused, so
   the Start menu never opens mid-fight. Off until you turn it on.
-- **Pause while typing**: Turbo pauses while you type in a chat box.
+- **Pause while typing**: while a chat box is open, every key GCD Goblin
+  handles types as it normally would: Turbo, Smart curse, the Spell Lock and
+  guard keys, the rotation key and quick commands all step aside.
 
 Everything runs from one in-game menu on **F10**, shown only while WoW is
 focused. The small PixelState addon that comes with it tells GCD Goblin what
@@ -73,7 +96,8 @@ Turbo keys, Stop keys or Quick commands.
 
 Each row shows its state: **Turbo**, **Record rotation**, **Next slot**
 (stops a playing rotation), **Target health**, **Execute alert** (steps
-through the thresholds), **Pause while typing**, **Leave group**,
+through the thresholds), **Spell Lock**, **Life Tap guard**, **Fel Domination
+guard**, **Totem attack**, **Pause while typing**, **Leave group**,
 **Anti-AFK**, **Windows key guard**, **Quick commands** (lists your keys) and
 **PixelState addon** (installs it). Switching a row keeps the menu open on
 that row. Number keys pick rows 1 to 9; use the arrows for the rest.
@@ -88,10 +112,17 @@ One line at the top of WoW's monitor, or lower down or at the bottom with
 
 - **Recording**: `● REC`, the time, the presses so far, and **Enter** saves,
   **Esc** cancels.
-- **Playing**: `▶ Slot 2`, how far it has got, the keys that stop or
+- **Playing**: `▶ SLOT 2`, how far it has got, the keys that stop or
   restart it, and **EXECUTE** and **CASTING** when they apply.
 - **Leave countdown**: `Leave group?` with the seconds left to press **F7**
   again.
+- **Spell Lock refused**: an amber **NO LOCK focus: ROGUE**, **NO LOCK
+  target: Searing Pain**, **NO LOCK mouseover: not casting** or **NO LOCK
+  focus: Pet out of range** (**NO SEDUCE target: Elemental** with a
+  Succubus), on its own
+  for 1.5 seconds after Spell Lock refused a press, so it is never cut off.
+- **Guard refused**: an amber **NO TAP 84%** (Life Tap guard) or **NO
+  SUMMON already casting** (Fel Domination guard), likewise for 1.5 seconds.
 - **Otherwise**: `GCD`, Turbo **ON**, **OFF** or **PAUSED** (while you
   type), the selected slot and its length, the Anti-AFK countdown, the
   target's health as an 8-step bar, a red **EXECUTE** in execute range, an
@@ -114,9 +145,9 @@ guard** and the strip's settings:
   from it; a notice sits under the strip and the menu under the notice. The
   PixelState grid sits in the bottom-left corner, below the column at every
   setting, so nothing of GCD Goblin's covers it.
-- **Colours**: **Goblin gold** (WoW's gold and quality colours), **Rebind**,
-  **Catppuccin**, **Tokyo Night** or **High contrast**, for the strip, notices
-  and menu.
+- **Colours**: **Clinical** (flat greys, matching the PixelState panel; the
+  default), **Rebind**, **Catppuccin**, **Tokyo Night** or **High contrast**,
+  for the strip, notices and menu.
 - **Strip: target health**, **Strip: anti-AFK countdown** and **Strip: typing
   pause** choose what the strip shows.
 
@@ -138,6 +169,157 @@ guard** and the strip's settings:
   off. The menu's **Execute alert** row steps through the choices, so it can
   change with your spec in WoW. The alert is on the strip only. Health comes
   in eighths, which is as finely as PixelState reports it.
+- **Clear focus on death**: WoW has no setting that clears your focus, and
+  addons are not allowed to, so GCD Goblin presses a key for you. In WoW, make
+  a macro with the line `/clearfocus`, put it on your action bar and bind it
+  to the **Clear focus key** (`F9` by default). When your focus dies, or you
+  die, the key is pressed once; it is pressed again only after the next
+  death.
+- **Mana fallback**: add `key=fallback` entries to **Mana fallbacks**, such as
+  `1=H` with Life Tap on H. While the spell on main action bar button 1 lacks
+  the mana, pressing 1 presses H instead, held or tapped. The key must be on
+  the main bar (1 to 9, 0, `Minus`, `Equal`), as the addon checks those
+  buttons, on the bar page shown. It works for Turbo keys, the spell keys
+  Smart curse presses, and any other key listed. Mana is read four times a
+  second, so the switch can trail by up to a quarter of a second.
+- **Smart curse**: the **Smart curse key** (`F8`) casts at a living enemy
+  under the mouse, else your enemy target. Held with Turbo on, it repeats
+  like a Turbo key and picks again on every press. It casts the first that
+  applies of:
+  1. Nothing at a totem, which curses and DoTs do not touch.
+  2. Its curse, if not on it: **Curse of Weakness** on Warriors and Hunters,
+     **Curse of the Elements** on Rogues, **Curse of Tongues** on every other
+     class.
+  3. **Corruption**, then **Bane of Agony**, if not on it.
+  4. Whichever of those is about to run out (the curse with 10 s left, the
+     others with 3 s).
+  5. Its curse again, refreshed early, as the filler.
+
+  Pets and NPCs, an enemy whose class could not be read, and one whose panel
+  row could not be read at all get **Curse of the Elements**, which helps
+  against anyone, as the old WeakAura's non-player rule did.
+
+  Set each **WoW key** under it to the key that casts that spell in WoW. Your
+  macros should cast at the mouseover first, then the target, such as
+  `/cast [@mouseover,harm,nodead][] Corruption`. WoW Forever hides debuffs
+  from addons in combat, so GCD Goblin counts a spell as on an enemy from the
+  moment your cast of it goes off, for the spell's duration, by the enemy's
+  name. Every cast counts, from this key or your own keys and macros; a press
+  the game refuses does not. Dispels and other warlocks' curses are not seen.
+
+  **Let the key through to WoW** (on): when there is no living enemy to cast
+  at, the Smart curse key itself goes to WoW, so whatever WoW has on it still
+  happens: on every repeat when the key is one of your **Turbo keys**, else
+  once per press. Never alongside a smart spell, which it would race for the
+  global cooldown, and never later in a hold that has met an enemy, so a
+  target switch mid-hold cannot send it to the new target. Off, WoW never sees the key. **Debug log** writes each press (the enemy read, the spell
+  chosen, the key pressed) and each recorded cast to Rebind's log. Restart
+  the script after changing the key.
+- **Spell Lock**: a gate on your own two Spell Lock keys, as the old WeakAuras
+  helper was. **Spell Lock at focus key** (`C`) is your macro that locks your
+  focus; **Spell Lock at mouseover or target key** (`D`) is your macro that
+  locks the enemy under the mouse, else your target. The macros stay yours:
+  on every press GCD Goblin reads the unit afresh and either sends the same
+  key on to WoW or swallows it.
+
+  **Hold the key to wait for the cast.** Held with Turbo on, the key repeats
+  on Turbo's beat and is judged afresh every time: held before the enemy
+  starts casting, it is refused until the cast begins and then locks at once;
+  a lock lost to the Felhunter's own global cooldown is simply tried again.
+  Once the lock lands the cast is gone, the gate refuses, and nothing more is
+  sent while you keep holding.
+
+  | The unit is | Spell Lock goes |
+  | - | - |
+  | Out of the Felhunter's Spell Lock range, as the game says | Never |
+  | A Warrior, Hunter or Rogue player | Never |
+  | Casting a spell on **Never lock these casts** | Never |
+  | A Paladin, Priest, Druid or Shaman player | Any time |
+  | Anyone else, NPCs included | While casting or channelling something that can be interrupted |
+
+  The class rules are for players only: NPCs report a class too, most of
+  them Warrior, and would never be locked. Channels count as casts. **Never
+  lock these casts** lists the spells cast to bait out your lock (Searing
+  Pain, Holy Fire, Health Funnel and Chain Lightning to start); a name read
+  one letter off still matches. A refused press shows **NO LOCK** and why on
+  the strip.
+
+  Spell Lock reaches 30 yards from the Felhunter, not from you. When the game
+  says the unit is beyond that, the key does nothing (**Pet out of range**):
+  the pet would run in first and lock too late. When the game gives no
+  answer, the range never stops the key.
+
+  With a Succubus out the same keys cast Seduction at the same unit, and the
+  gate checks two things instead: the unit must be a Humanoid, as the panel
+  reads its creature type (anything else shows **NO SEDUCE target:
+  Elemental**, as the Succubus would run all the way there before WoW says
+  "Invalid target"), and within Seduction's range from the Succubus, by the
+  same rule as above. A creature type that cannot be read lets the key
+  through.
+
+  The gate applies only while a Felhunter or Succubus is out: with any other
+  demon, or none, both keys go to WoW untouched, so Torment and Fire Shield
+  on the same keys keep working. The key also goes through when the addon
+  cannot be read, when there is no living enemy on its unit (WoW then says
+  so), and when the spell name cannot be read. WoW Forever hides enemy casts
+  and auras from addons: PixelState draws the cast, whether it can be
+  interrupted and its name for GCD Goblin to read, but immunities and forms
+  such as Divine Shield, Ice Block or Cyclone cannot be seen, nor can Spell
+  Lock's cooldown. There is no arena override, as WoW Forever has no arenas.
+
+  Use macros like these:
+
+  ```
+  C: /cast [pet:Felhunter,@focus,harm,nodead] Spell Lock; [pet:Succubus,@focus,harm,nodead] Seduction
+  D: /cast [pet:Felhunter,@mouseover,harm,nodead][pet:Felhunter] Spell Lock; [pet:Voidwalker] Torment; [pet:Imp,@mouseover,help,nodead][pet:Imp] Fire Shield; [pet:Succubus,@mouseover,harm,nodead][pet:Succubus] Seduction
+  ```
+
+  Pressed with a modifier they do not name, such as Shift+C or Shift+D (your
+  Devour Magic at the focus or target), both keys reach WoW as they are,
+  repeating if they are Turbo keys. Adding the modifier while already holding
+  the key counts the same: the hold switches to that chord at once, so
+  holding D and then pressing Shift purges, and no Spell Lock follows.
+
+  Every press is written to Rebind's log as **LOCK sent target**, **NO LOCK
+  target: not casting** and so on, one line each time the outcome changes;
+  watch it live with `rebind logs` when a lock does not go where you expect.
+  Restart the script after changing a key.
+- **Life Tap guard** (on): on every press of the **Life Tap key** (`LShift+2`)
+  GCD Goblin reads your mana afresh. Above **Highest mana to tap** (70%) the
+  press is swallowed and the strip shows **NO TAP** with your mana; at or
+  below it the key goes on to WoW. The key is a chord on a Turbo key: plain
+  `2` stays a Turbo key, and only Shift+2 is guarded. The key goes through
+  untouched when the addon cannot be read, while you type, with the menu open
+  and while recording. Restart the script after changing the key.
+- **Fel Domination guard** (on): your summon macros, such as
+
+  ```
+  #showtooltip Summon Felhunter
+  /stopcasting
+  /cast Fel Domination
+  /cast Summon Felhunter
+  ```
+
+  cancel the summon you are casting when pressed again, as `/stopcasting`
+  runs first. While PixelState says you are casting Summon Imp, Voidwalker,
+  Succubus or Felhunter, presses of the **Summon keys** (`LCtrl+1`, `LCtrl+2`,
+  `LCtrl+3`, `LCtrl+E`) are swallowed and the strip shows **NO SUMMON**; at
+  any other time they reach WoW untouched. Plain `1`, `2` and `3` stay Turbo
+  keys. Restart the script after changing the list.
+- **Totem attack**: the old wow.ahk's totem rules on your own pet-attack key
+  (**Pet attack key**, the mouse wheel up by default). While a **Tremor
+  Totem** is under the mouse, the key presses **WoW key: pet attack at
+  mouseover** instead; else, while your target is any totem, **WoW key: pet
+  attack at target**. Tremor comes first because it breaks your Fear. At any
+  other time the key reaches WoW untouched, so your usual pet-attack macro
+  runs. The panel names the target and the mouseover four times a second, so
+  a totem counts a quarter of a second after you hover or target it. Use
+  macros like these:
+
+  ```
+  Kp8: /petattack [@mouseover,harm,nodead]
+  Kp9: /petattack [@target,harm,nodead]
+  ```
 
 ### Group & chat
 
@@ -171,6 +353,13 @@ switches it on and off in WoW.
   and keep the bottom-left corner of WoW uncovered.
 - **A key also does something in WoW**: it is bound in your WoW key bindings;
   pick another key in **Options**.
+- **Spell Lock or Seduction did nothing**: the strip says why for 1.5
+  seconds; for the whole story run `rebind logs` and press the key again.
+  Testing from a script will not work: GCD Goblin ignores keys that Rebind
+  itself sends, so only a real key press reaches the gate.
+- **Every gate suddenly lets everything through after an update**: the addon
+  and the script disagree on the grid version. `/reload` in WoW and restart
+  the script.
 - **A quick command does nothing**: its entry is not `key=line` (Rebind's log
   names it), or the key name is misspelt (compare the menu's **Quick
   commands** list with Rebind's key names).

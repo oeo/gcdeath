@@ -6,11 +6,13 @@
 -- setting, so a tolerance of 0.5 is used throughout: only a clearly white or
 -- clearly black channel counts.
 --
--- Every screen read costs about 2.5 ms whatever its size, and the script's
--- timers share one thread with its key presses, so each call here makes as
--- few reads as it can and the grid's checksums are not verified: squares read
--- a few milliseconds apart can come from two updates of the addon, which the
--- next read 250 ms later puts right.
+-- Every screen read costs about 4 ms whatever its size and holds Rebind's
+-- engine lock while it runs, and every key the player presses waits for that
+-- lock, keys this script never binds included. So each call here makes as few
+-- reads as it can, and inside a coroutine every read first yields (breathe),
+-- so no key waits behind more than one read. The grid's checksums are not
+-- verified: squares read a few milliseconds apart can come from two updates
+-- of the addon, which the next read puts right.
 
 local grid = {}
 
@@ -20,15 +22,42 @@ local grid = {}
 -- stand above the bottom edge.
 local ANCHOR_REACH = { x = 16, y = 48 }
 local TYPING, GROUP_AND_TARGET, TARGET_KIND, TARGET_KNOWN, HEALTH_BAND = 6, 10, 11, 13, 14
+-- the focus's first of two squares (README "The bit grid"), and the square
+-- that says you are dead (red), a Felhunter is out (green) and a Succubus is
+-- (blue)
+local FOCUS, PLAYER_DEAD = 38, 42
+-- where "is a player" sits for a unit: the square and the bit's weight
+-- (square 12 red for the target, square 40 green for the mouseover, square 38
+-- green for the focus)
+local PLAYER_BITS = { target = { 12, 4 }, mouseover = { 40, 2 }, focus = { 38, 2 } }
+-- your finished tracked casts, mod 8, and which spell the last one was
+local PLAYER_CASTS, PLAYER_CAST_KIND = 43, 44
+-- red: the mouseover is a living enemy, green: the target is
+local LIVING_ENEMY = 45
+-- per unit, a number that changes each time the unit does
+local SERIALS = { target = 46, mouseover = 47, focus = 61 }
+-- "not enough mana" for main action bar buttons 1-12, three to a square
+local NO_MANA, MAIN_BAR_BUTTONS = 48, 12
 -- the square that says the health thermometer is drawn, and its 7 squares
 local THERMOMETER, THERMOMETER_LAST = 30, 37
+-- per unit, its cast square and its interruptible square; then your mana's 3
+local CASTS = { target = { 52, 55 }, focus = { 53, 56 }, mouseover = { 54, 57 } }
+local MANA = 58
+-- red: you are casting a Summon demon spell
+local SUMMONING = 62
+-- per unit, its bit in the square that says the game knows the pet cannot
+-- reach it with Spell Lock or Seduction
+local PET_RANGE, PET_RANGE_BITS = 63, { target = 4, focus = 2, mouseover = 1 }
 
 local VERSION, GRID_VERSION = 7, 3
 -- The text panel (README "The text panel"): one row per unit, in this order,
--- of four cells whose left edges sit at these x offsets; its top-left pixel
--- is 38 pixels above square 0.
-local PANEL = { above = 38, width = 330, row = 12, columns = { 2, 92, 180, 233 } }
-local PANEL_UNITS = { "target", "focus", "mouseover" }
+-- of three cells (class, creature type, name) whose left edges sit at these x
+-- offsets, then one row with the name your last tracked cast landed on, then
+-- one row per unit, in the same order, with the name of what it is casting.
+-- Its text's top-left pixel is `above` pixels above square 0 and `left` right
+-- of it.
+local PANEL = { above = 89, left = 5, width = 266, row = 12, columns = { 2, 61, 144 } }
+local PANEL_UNITS = { "target", "mouseover", "focus" }
 -- the OCR reads the 10 pixel text enlarged this many times
 local PANEL_SCALE = 3
 -- The words the panel's fixed cells can hold on WoW Forever, a classic-era
@@ -50,29 +79,73 @@ local TOTEMS = {
   "Wrath of Air Totem", "Sentry Totem",
 }
 
--- where grid.chat() last found the anchor, as { x, y } on screen
+-- where grid.chat() last found the anchor, as { x, y } on screen, and whether
+-- the grid there is a version with the squares and panel read below; the
+-- version only changes on a /reload, so it is read once per find, not per read
 local anchor = nil
+local current = false
 
+-- Lets the player's key presses through before a screen read: a sleep ends
+-- this pass and so frees the engine lock. Outside a coroutine there is no
+-- yielding, and the read goes at once.
+local function breathe()
+  if coroutine.isyieldable() then
+    rb.sleep(1)
+  end
+end
+
+-- Both take the anchor before breathe(): another coroutine can lose the grid
+-- (anchor = nil) while this one sleeps, and one read at the old spot is
+-- harmless where indexing nil kills the loop.
 local function shows(square, color)
-  local x = anchor.x + square
-  return rb.screen.search_color({ x, anchor.y, x + 1, anchor.y + 1 }, color, 0.5) ~= nil
+  local at = anchor
+  breathe()
+  local x = at.x + square
+  return rb.screen.search_color({ x, at.y, x + 1, at.y + 1 }, color, 0.5) ~= nil
 end
 
 -- A bit square's value, 0 to 7: red is 4, green 2, blue 1.
 local function value(square)
-  local hex = rb.screen.pixel_hex(anchor.x + square, anchor.y)
+  local at = anchor
+  breathe()
+  local hex = rb.screen.pixel_hex(at.x + square, at.y)
   local function bit(from)
     return if tonumber(hex:sub(from, from + 1), 16) > 127 then 1 else 0
   end
   return bit(1) * 4 + bit(3) * 2 + bit(5)
 end
 
--- Finds the grid and reads whether a text box has keyboard focus: true or
--- false, or nil when the grid cannot be read (addon off or older than its
--- one-pixel squares, corner covered). Black is tried first, as chat is
--- closed far more often than open.
+-- The typing square at the anchor: true or false, or nil when it is neither
+-- black nor white, so the anchor no longer marks the grid. Black is tried
+-- first, as chat is closed far more often than open.
+local function typing_square(): boolean?
+  if shows(TYPING, "000000") then
+    return false
+  end
+  if shows(TYPING, "ffffff") then
+    return true
+  end
+  return nil
+end
+
+-- Reads whether a text box has keyboard focus: true or false, or nil when the
+-- grid cannot be read (addon off or older than its one-pixel squares, corner
+-- covered). The grid is searched for only when the last place it was found no
+-- longer shows it, or after grid.lose(): a search and the version read cost
+-- two more screen reads. While the version found is not this reader's, it is
+-- read again on every look, so a /reload into an updated addon is picked up.
 function grid.chat()
+  if anchor then
+    local typing = typing_square()
+    if typing ~= nil then
+      if not current then
+        current = value(VERSION) == GRID_VERSION
+      end
+      return typing
+    end
+  end
   local w = rb.system.window()
+  breathe()
   anchor = w
     and w.width > 0
     and rb.screen.search_color({ w.x, w.y + w.height - ANCHOR_REACH.y, w.x + ANCHOR_REACH.x, w.y + w.height }, "ff00ff", 0.1)
@@ -80,14 +153,18 @@ function grid.chat()
   if not anchor then
     return nil
   end
-  if shows(TYPING, "000000") then
-    return false
+  current = value(VERSION) == GRID_VERSION
+  local typing = typing_square()
+  if typing == nil then
+    anchor = nil
   end
-  if shows(TYPING, "ffffff") then
-    return true
-  end
+  return typing
+end
+
+-- Forgets where the grid was, so the next grid.chat() searches again: for
+-- when the window may have moved, such as on returning to the game.
+function grid.lose()
   anchor = nil
-  return nil
 end
 
 -- Whether a text box has focus right now, in one read at the place
@@ -102,8 +179,10 @@ end
 -- black square from its flag on says everything in one read: the flag itself
 -- when the thermometer is off, else the band's own position.
 local function health_band()
-  local first = anchor.x + THERMOMETER
-  local black = rb.screen.search_color({ first, anchor.y, anchor.x + THERMOMETER_LAST + 1, anchor.y + 1 }, "000000", 0.5)
+  local at = anchor
+  local first = at.x + THERMOMETER
+  breathe()
+  local black = rb.screen.search_color({ first, at.y, at.x + THERMOMETER_LAST + 1, at.y + 1 }, "000000", 0.5)
   if not black then
     return 7
   end
@@ -137,12 +216,168 @@ function grid.game()
   return game
 end
 
+-- Whether your focus is dead, or you are: true only with a focus to clear.
+-- Three reads at most, so it is asked only when something acts on it.
+function grid.focus_or_you_dead(): boolean
+  if not anchor or not current or value(FOCUS) < 4 then
+    return false
+  end
+  return value(FOCUS + 1) >= 4 or value(PLAYER_DEAD) >= 4
+end
+
+-- The unit a mouseover-first spell would land on, in one read: "mouseover"
+-- while a living enemy is under the mouse, else "target" while your target
+-- is one, else nil; nil too when the grid was not found.
+function grid.living_enemy(): string?
+  if not anchor or not current then
+    return nil
+  end
+  local living = value(LIVING_ENEMY)
+  return if living >= 4 then "mouseover" elseif living // 2 % 2 == 1 then "target" else nil
+end
+
+-- "focus" while your focus is a living enemy, else nil, in two reads; nil
+-- too when the grid was not found. Square 38 holds exists (4) and can be
+-- attacked (1), square 39 dead (4).
+function grid.living_focus(): string?
+  if not anchor or not current then
+    return nil
+  end
+  local bits = value(FOCUS)
+  return if bits >= 4 and bits % 2 == 1 and value(FOCUS + 1) < 4 then "focus" else nil
+end
+
+-- Whether a Felhunter is out, in one read: false when the grid was not found.
+function grid.felhunter(): boolean
+  if not anchor or not current then
+    return false
+  end
+  return value(PLAYER_DEAD) // 2 % 2 == 1
+end
+
+-- Whether a Succubus is out, in one read: false when the grid was not found.
+function grid.succubus(): boolean
+  if not anchor or not current then
+    return false
+  end
+  return value(PLAYER_DEAD) % 2 == 1
+end
+
+-- Whether you are casting a Summon demon spell, in one read: false when the
+-- grid was not found.
+function grid.summoning(): boolean
+  if not anchor or not current then
+    return false
+  end
+  return value(SUMMONING) >= 4
+end
+
+-- Whether the game says the pet cannot Spell Lock, or a Succubus Seduce,
+-- "target", "focus" or "mouseover" from where it stands, in one read: false
+-- when it can, when the game gives no answer, and when the grid was not found.
+function grid.pet_out_of_range(token: string): boolean
+  local weight = PET_RANGE_BITS[token]
+  if not anchor or not current or not weight then
+    return false
+  end
+  return value(PET_RANGE) // weight % 2 == 1
+end
+
+-- A number, 0 to 7, that changes each time "target", "mouseover" or "focus"
+-- names another unit: what the panel says of the unit holds while it holds still.
+-- nil when the grid was not found.
+function grid.serial(token: string): number?
+  if not anchor or not current then
+    return nil
+  end
+  return value(SERIALS[token])
+end
+
+-- Whether "target", "mouseover" or "focus" is a player, in one read: nil when the
+-- grid was not found. Pets and NPCs have a class too; this tells them apart.
+function grid.is_player(token: string): boolean?
+  local bit = PLAYER_BITS[token]
+  if not anchor or not current or not bit then
+    return nil
+  end
+  return value(bit[1]) // bit[2] % 2 == 1
+end
+
+-- Which main action bar buttons, 1 to 12, lack the mana for their spell:
+-- button -> true, in four reads. nil when the grid was not found.
+function grid.no_mana(): { [number]: boolean }?
+  if not anchor or not current then
+    return nil
+  end
+  local short = {}
+  for square = 0, MAIN_BAR_BUTTONS // 3 - 1 do
+    local bits = value(NO_MANA + square)
+    for i, weight in { 4, 2, 1 } do
+      short[square * 3 + i] = bits // weight % 2 == 1
+    end
+  end
+  return short
+end
+
+-- What "target", "focus" or "mouseover" is casting, in two reads: nil with no
+-- cast, else { channel, interruptible }. Known for enemies too, whose casts
+-- the game hides from addons. nil when the grid was not found.
+function grid.cast(token: string)
+  local squares = CASTS[token]
+  if not anchor or not current or not squares then
+    return nil
+  end
+  local kind = value(squares[1])
+  if kind < 2 then
+    return nil
+  end
+  return { channel = kind < 4, interruptible = value(squares[2]) == 7 }
+end
+
+-- Your mana percent, 0 to 100, in three reads; nil when the grid was not
+-- found. Exact although the game hides your mana from addons.
+function grid.mana(): number?
+  if not anchor or not current then
+    return nil
+  end
+  return value(MANA) * 64 + value(MANA + 1) * 8 + value(MANA + 2)
+end
+
+-- The count square of your tracked casts alone, one read: it changes with
+-- every one, so a reader looks at the rest only when it has moved.
+function grid.cast_count(): number?
+  if not anchor or not current then
+    return nil
+  end
+  return value(PLAYER_CASTS)
+end
+
+-- Your last tracked cast, at the place grid.chat() last found the grid:
+-- { count, kind }, count a number that changes with every cast and kind the
+-- spell's position in PixelState's list (README square 44). nil when the grid
+-- was not found or the read caught the addon mid-update.
+function grid.player_cast()
+  if not anchor then
+    return nil
+  end
+  local count = value(PLAYER_CASTS)
+  local kind = value(PLAYER_CAST_KIND)
+  if value(PLAYER_CASTS) ~= count then
+    return nil
+  end
+  return { count = count, kind = kind }
+end
+
 -- OCR confuses these shapes in the panel's narrow font (Khlidhum read as
 -- Khiidhum) and drops the gap in two-word names, so both are folded away
 -- before names are compared. Lowercasing first folds I into i and O into o.
-local function fold(name)
-  return (name:lower():gsub("rn", "m"):gsub("[l1|]", "i"):gsub("0", "o"):gsub("%s+", ""))
+-- Letters outside ASCII are dropped: the OCR reads accents inconsistently
+-- (Doña as Dořña in one row and Doña in the other), and their bytes are never
+-- the same twice.
+local function fold(name: string): string
+  return (name:lower():gsub("[\128-\255]", ""):gsub("rn", "m"):gsub("[l1|]", "i"):gsub("0", "o"):gsub("%s+", ""))
 end
+grid.fold = fold
 
 -- Levenshtein distance, with one row kept at a time
 local function distance(a, b)
@@ -189,59 +424,106 @@ function grid.snap(read: string?, words: { string }): string?
   return found
 end
 
+-- A name as the panel shows it, without the ellipsis the panel puts on one
+-- too long for its column; nil when empty or refused.
+local function panel_name(cell)
+  local name = cell:gsub("%.%.%.$", ""):gsub("…$", "")
+  return if name == "" or name == "NONE" or name == "?" then nil else name
+end
+
 -- One panel row's cells as a unit: nil with no such unit, else { class,
--- creature_type, cast, name }. class and creature_type are snapped to their
--- known words, nil when the read matches none. cast is the spell ID, 0 when
--- not casting, nil when unread. A totem's name is snapped to the known
--- totems; any other name is the raw read, best effort: snap it against the
--- names you expect with grid.snap.
+-- creature_type, name }. class and creature_type are snapped to their known
+-- words, nil when the read matches none. A totem's name is snapped to the
+-- known totems; any other name is the raw read, best effort: snap it against
+-- the names you expect with grid.snap.
 local function unit(cells)
   if cells[1] == "NONE" then
     return nil
   end
   local creature_type = grid.snap(cells[2], CREATURE_TYPES)
-  local name = if cells[4] == "" or cells[4] == "?" then nil else cells[4]
+  local name = panel_name(cells[3])
   return {
     class = grid.snap(cells[1], CLASSES),
     creature_type = creature_type,
-    cast = if cells[3] == "NONE" then 0 else tonumber(cells[3]:match("^%d+$")),
     name = if creature_type == "Totem" then grid.snap(name, TOTEMS) or name else name,
   }
 end
 
--- Your target, focus and mouseover from the text panel, in one OCR pass at
--- the place grid.chat() last found the grid: { target, focus, mouseover },
--- each as unit() returns it. nil when the grid was not found or is not a
--- version with the panel. The read waits for the OCR (about 40 ms), so call
--- it inside rb.run.
-function grid.units()
-  if not anchor or value(VERSION) ~= GRID_VERSION then
-    return nil
-  end
-  local top = anchor.y - PANEL.above
+-- Panel unit rows first to last (1-based) in one OCR pass, each as its cells.
+-- The OCR's time grows with the area read: about 15 ms a row.
+local function read_rows(first: number, last: number)
+  local at = anchor
+  local top = at.y - PANEL.above + (first - 1) * PANEL.row
+  breathe()
   local page = rb.screen.read({
-    region = { x = anchor.x, y = top, w = PANEL.width, h = PANEL.row * #PANEL_UNITS },
+    region = { x = at.x + PANEL.left, y = top, w = PANEL.width, h = PANEL.row * (last - first + 1) },
     scale = PANEL_SCALE,
   })
   local rows = {}
-  for i = 1, #PANEL_UNITS do
-    rows[i] = { "", "", "", "" }
+  for i = first, last do
+    rows[i] = table.create(#PANEL.columns, "")
   end
   for _, word in page.words do
-    local cells = rows[math.clamp((word.cy - top) // PANEL.row, 0, #PANEL_UNITS - 1) + 1]
+    local cells = rows[first + math.clamp((word.cy - top) // PANEL.row, 0, last - first)]
     local column = 1
     for i, x in PANEL.columns do
-      if word.cx - anchor.x >= x then
+      if word.cx - at.x - PANEL.left >= x then
         column = i
       end
     end
     cells[column] = if cells[column] == "" then word.text else cells[column] .. " " .. word.text
   end
-  local units = {}
-  for i, name in PANEL_UNITS do
-    units[name] = unit(rows[i])
+  return rows
+end
+
+-- "target", "mouseover" or "focus" from the text panel, reading its
+-- row alone (about 15 ms of OCR): as unit() returns it, or nil when the grid
+-- was not found or has no panel. rb.run only.
+function grid.unit(token: string)
+  local row = table.find(PANEL_UNITS, token)
+  if not anchor or not row or not current then
+    return nil
   end
-  return units
+  return unit(read_rows(row, row)[row])
+end
+
+-- One full-width panel row (1-based) in one OCR pass, as panel_name() gives
+-- its words joined.
+local function row_text(row: number): string?
+  local at = anchor
+  breathe()
+  local page = rb.screen.read({
+    region = { x = at.x + PANEL.left, y = at.y - PANEL.above + PANEL.row * (row - 1), w = PANEL.width, h = PANEL.row },
+    scale = PANEL_SCALE,
+  })
+  local words = {}
+  for _, word in page.words do
+    table.insert(words, word.text)
+  end
+  return panel_name(table.concat(words, " "))
+end
+
+-- The name your last tracked cast landed on (grid.player_cast()), read from
+-- the panel's row under the units: nil when unread, NONE or the grid not
+-- found. Best effort, as any name is. Waits for the OCR (about 15 ms): rb.run
+-- only.
+function grid.cast_target(): string?
+  if not anchor or not current then
+    return nil
+  end
+  return row_text(#PANEL_UNITS + 1)
+end
+
+-- The name of the spell "target", "mouseover" or "focus" is casting or
+-- channelling, read from its cast row (about 15 ms of OCR): nil with none,
+-- unread or the grid not found. Raw OCR: snap it to the names you expect
+-- with grid.snap. rb.run only.
+function grid.cast_name(token: string): string?
+  local index = table.find(PANEL_UNITS, token)
+  if not anchor or not index or not current then
+    return nil
+  end
+  return row_text(#PANEL_UNITS + 1 + index)
 end
 
 return grid

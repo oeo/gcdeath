@@ -5,6 +5,21 @@
 --   tap a key to play the selected one once.
 -- Target health: the enemy target's health on the status strip, and a red
 --   EXECUTE there when it drops into execute range.
+-- Clear focus: presses your /clearfocus key once when your focus dies or you
+--   die, as the game has no setting for it and addons may not clear it.
+-- Smart curse: one key casts the right curse, Corruption or Bane of Agony at
+--   your mouseover or target (lib/curses.luau).
+-- Spell Lock: your Spell Lock keys go to WoW only when the unit is worth
+--   locking: never a Warrior, Hunter or Rogue player, or a bait cast; a
+--   Paladin, Priest, Druid or Shaman player any time; anyone else while
+--   casting something that can be interrupted; never while the game says the
+--   Felhunter is out of range. With a Succubus out the same keys Seduce, and
+--   go only at a Humanoid in the Succubus's range.
+-- Life Tap guard: your Life Tap key goes to WoW only at or below a mana limit.
+-- Fel Domination guard: your summon keys do nothing while a summon is being
+--   cast, so a second press cannot /stopcasting it.
+-- Totem attack: the pet-attack wheel sends the pet at a Tremor Totem under
+--   the mouse, else at a totem you have targeted.
 -- Leave group: one key, pressed twice, says a line in party chat and leaves.
 -- Quick commands: keys that each send one chat line.
 -- Anti-AFK: presses an unbound key when idle; any key, click or scroll
@@ -17,12 +32,13 @@
 -- still work; what needs the game's state says so.
 
 local chat = require("lib.chat")
+local curses = require("lib.curses")
 local grid = require("lib.grid")
 local overlay = require("lib.overlay")
 local rotation = require("lib.rotation")
 
 -- shown in the menu; keep it as rebind.toml has it
-local VERSION = "1.4.0"
+local VERSION = "1.10.0"
 
 -- "Execute alert below" choices; a choice's position minus one is the first
 -- health band out of range
@@ -62,7 +78,7 @@ local cfg = rb.ui.schema({
     label = "Windows key guard",
     tooltip = "The Windows keys do nothing while the game is focused, so the Start menu never opens over it.",
   }),
-  strip_always = rb.ui.toggle(true, {
+  strip_always = rb.ui.toggle(false, {
     tab = "General",
     group = "Status strip",
     label = "Always show the strip",
@@ -72,9 +88,9 @@ local cfg = rb.ui.schema({
     tab = "General",
     group = "Status strip",
     label = "Strip position",
-    tooltip = "Which corner of WoW's monitor the strip, notices and menu sit in, as one column inset from the edges it hugs. Top left, lower clears boss and objective bars. The Bottom places sit on the bottom edge, but above the PixelState grid in the bottom-left corner.",
+    tooltip = "Which corner of WoW's monitor the strip, notices and menu sit in, as one column inset from the edges it hugs. Top left, lower clears boss and objective bars. The Bottom places sit on the bottom edge; Bottom left sits just above the PixelState panel in that corner.",
   }),
-  hud_theme = rb.ui.select("Goblin gold", { "Goblin gold", "Rebind", "Catppuccin", "Tokyo Night", "High contrast" }, {
+  hud_theme = rb.ui.select("Clinical", { "Clinical", "Rebind", "Catppuccin", "Tokyo Night", "High contrast" }, {
     tab = "General",
     group = "Status strip",
     label = "Colours",
@@ -197,6 +213,154 @@ local cfg = rb.ui.schema({
     label = "Execute alert below",
     tooltip = "When your enemy target drops below this, the strip shows a red EXECUTE, even with Strip: target health off. The addon reads health in eighths, so 12% means 12.5% and 37% means 37.5%. off: no alert. Needs the PixelState addon.",
   }),
+  mana_fallbacks = rb.ui.list({}, {
+    tab = "Combat",
+    group = "Mana fallback",
+    label = "Mana fallbacks",
+    tooltip = "One key=fallback per entry, such as 1=H: while the spell on main action bar button 1 lacks the mana, pressing 1 presses H instead (say, Life Tap). The key must be on the main bar: 1 to 9, 0, Minus or Equal. Works for Turbo keys, Smart curse's spell keys and any other key listed here. Mana is read four times a second, so the switch can trail by up to a quarter second. Restart the script after changing this list. Needs the PixelState addon.",
+    placeholder = "1=H",
+    max_length = 40,
+  }),
+  focus_clear = rb.ui.toggle(false, {
+    tab = "Combat",
+    group = "Focus",
+    label = "Clear focus on death",
+    tooltip = "When your focus dies, or you die, presses your clear-focus key once. WoW has no setting for this and addons may not clear the focus, so make a macro with /clearfocus in WoW and bind it to the key below. Needs the PixelState addon.",
+  }),
+  focus_clear_key = rb.ui.keybind("F9", {
+    tab = "Combat",
+    group = "Focus",
+    label = "Clear focus key",
+    tooltip = "The key your /clearfocus macro is bound to in WoW. Pick one with nothing else on it.",
+    show_if = "focus_clear",
+  }),
+  curse_enabled = rb.ui.toggle(false, {
+    tab = "Combat",
+    group = "Smart curse",
+    label = "Smart curse",
+    tooltip = "One key casts the right spell at your mouseover, or your target: its curse for its class (Weakness on Warriors and Hunters, Elements on Rogues, Tongues on the rest), Corruption and Bane of Agony while they are not on it, refreshed as they run out; else the curse again, refreshed early. Nothing at a totem. Pets and NPCs get Elements. WoW Forever hides debuffs from addons in combat, so a spell counts as on an enemy from your cast of it, whichever key cast it, for its duration; dispels and other warlocks' curses are not seen. Set the keys below to your WoW keys for each spell first. Needs the PixelState addon.",
+  }),
+  curse_key = rb.ui.keybind("F8", {
+    tab = "Combat",
+    group = "Smart curse",
+    label = "Smart curse key",
+    tooltip = "The key you press; held, it repeats like a Turbo key. It can be one of your Turbo keys: it stops being one, or, set to one device only, stops being one on that device alone. Restart the script after changing it.",
+    show_if = "curse_enabled",
+  }),
+  curse_pass = rb.ui.toggle(true, {
+    tab = "Combat",
+    group = "Smart curse",
+    label = "Let the key through to WoW",
+    tooltip = "When there is no living enemy to cast at, WoW gets the Smart curse key itself, so whatever WoW has on it still happens: on every repeat when the key is in your Turbo keys, else once per press. Never alongside a smart spell, which it would race for the global cooldown. Off: WoW never sees the key.",
+    show_if = "curse_enabled",
+  }),
+  curse_debug = rb.ui.toggle(false, {
+    tab = "Combat",
+    group = "Smart curse",
+    label = "Debug log",
+    tooltip = "Writes a line to Rebind's log for every press (the enemy read, the spell chosen, the key pressed) and for every cast of yours recorded on an enemy.",
+    show_if = "curse_enabled",
+  }),
+  key_tongues = rb.ui.keybind("Kp1", { tab = "Combat", group = "Smart curse", label = "WoW key: Curse of Tongues", show_if = "curse_enabled" }),
+  key_elements = rb.ui.keybind("Kp2", { tab = "Combat", group = "Smart curse", label = "WoW key: Curse of the Elements", show_if = "curse_enabled" }),
+  key_weakness = rb.ui.keybind("Kp3", { tab = "Combat", group = "Smart curse", label = "WoW key: Curse of Weakness", show_if = "curse_enabled" }),
+  key_corruption = rb.ui.keybind("Kp4", { tab = "Combat", group = "Smart curse", label = "WoW key: Corruption", show_if = "curse_enabled" }),
+  key_bane = rb.ui.keybind("Kp5", { tab = "Combat", group = "Smart curse", label = "WoW key: Bane of Agony", show_if = "curse_enabled" }),
+  lock_enabled = rb.ui.toggle(false, {
+    tab = "Combat",
+    group = "Spell Lock",
+    label = "Spell Lock",
+    tooltip = "Your Felhunter's Spell Lock keys reach WoW only when the unit is worth locking, as the old WeakAuras helper did: never a Warrior, Hunter or Rogue player, or a cast on the bait list; a Paladin, Priest, Druid or Shaman player any time; anyone else, NPCs too, while casting or channelling something that can be interrupted. A press it refuses is swallowed and the strip says why. With no enemy on the key's unit, or another demon out, the key goes through untouched. Enemy casts and auras are hidden from addons: the PixelState addon draws the cast and its name for GCD Goblin to read, and immunities such as Divine Shield cannot be seen. Needs the PixelState addon.",
+  }),
+  lock_focus_key = rb.ui.keybind("C", {
+    tab = "Combat",
+    group = "Spell Lock",
+    label = "Spell Lock at focus key",
+    tooltip = "Your WoW key for Spell Lock at the focus; GCD Goblin sends it on when your focus is worth locking. It stops being a Turbo key; with a modifier it does not name (Shift+C) it reaches WoW as it is, repeating when it is a Turbo key. Restart the script after changing it.",
+    show_if = "lock_enabled",
+  }),
+  lock_enemy_key = rb.ui.keybind("D", {
+    tab = "Combat",
+    group = "Spell Lock",
+    label = "Spell Lock at mouseover or target key",
+    tooltip = "Your WoW key for Spell Lock at the enemy under the mouse, else your target, as the macro picks; GCD Goblin sends it on when that unit is worth locking. It stops being a Turbo key; with a modifier it does not name (Shift+D) it reaches WoW as it is, repeating when it is a Turbo key. Restart the script after changing it.",
+    show_if = "lock_enabled",
+  }),
+  lock_bait = rb.ui.list({ "Searing Pain", "Holy Fire", "Health Funnel", "Chain Lightning" }, {
+    tab = "Combat",
+    group = "Spell Lock",
+    label = "Never lock these casts",
+    tooltip = "Spells cast to bait out your Spell Lock. Names as WoW shows them; a read one letter off still matches.",
+    placeholder = "spell name",
+    max_length = 40,
+    show_if = "lock_enabled",
+  }),
+  tap_enabled = rb.ui.toggle(true, {
+    tab = "Combat",
+    group = "Life Tap guard",
+    label = "Life Tap guard",
+    tooltip = "Your Life Tap key reaches WoW only while your mana is at or below the limit below; a press above it is swallowed and the strip says NO TAP with your mana. With the addon unreadable, while typing or with the menu open, the key goes through untouched. Needs the PixelState addon.",
+  }),
+  tap_key = rb.ui.keybind("LShift+2", {
+    tab = "Combat",
+    group = "Life Tap guard",
+    label = "Life Tap key",
+    tooltip = "Your WoW key for Life Tap. It can be a Turbo key with a modifier (Shift+2): the plain key stays a Turbo key. Restart the script after changing it.",
+    show_if = "tap_enabled",
+  }),
+  tap_max_mana = rb.ui.slider(70, {
+    tab = "Combat",
+    group = "Life Tap guard",
+    label = "Highest mana to tap",
+    tooltip = "Life Tap goes only at or below this much mana, so a press never trades health for mana you do not need.",
+    min = 0,
+    max = 100,
+    step = 5,
+    suffix = "%",
+    show_if = "tap_enabled",
+  }),
+  summon_enabled = rb.ui.toggle(true, {
+    tab = "Combat",
+    group = "Fel Domination guard",
+    label = "Fel Domination guard",
+    tooltip = "While you are casting a Summon demon spell, presses of your summon keys are swallowed, so pressing one again cannot /stopcasting the summon already under way. Otherwise they reach WoW untouched. Needs the PixelState addon.",
+  }),
+  summon_keys = rb.ui.list({ "LCtrl+1", "LCtrl+2", "LCtrl+3", "LCtrl+E" }, {
+    tab = "Combat",
+    group = "Fel Domination guard",
+    label = "Summon keys",
+    tooltip = "Your WoW keys for the summon macros (/stopcasting, /cast Fel Domination, /cast Summon). A Turbo key with a modifier (Ctrl+1) leaves the plain key a Turbo key. Restart the script after changing this list.",
+    placeholder = "key name",
+    max_length = 24,
+    show_if = "summon_enabled",
+  }),
+  totem_enabled = rb.ui.toggle(false, {
+    tab = "Combat",
+    group = "Totem attack",
+    label = "Totem attack",
+    tooltip = "Your pet-attack key sends the pet at a totem instead, as the old wow.ahk did: at a Tremor Totem under the mouse, else at any totem you have targeted. Otherwise the key reaches WoW as it is. The panel names the units four times a second, so a totem counts a quarter second after it is under the mouse or targeted. Needs the PixelState addon.",
+  }),
+  totem_key = rb.ui.keybind("WheelUp", {
+    tab = "Combat",
+    group = "Totem attack",
+    label = "Pet attack key",
+    tooltip = "The key you press for your usual pet attack, such as your pet-attack-focus macro on the mouse wheel. Restart the script after changing it.",
+    show_if = "totem_enabled",
+  }),
+  totem_mouseover_key = rb.ui.keybind("Kp8", {
+    tab = "Combat",
+    group = "Totem attack",
+    label = "WoW key: pet attack at mouseover",
+    tooltip = "A key whose macro sends the pet at the mouseover: /petattack [@mouseover,harm,nodead]",
+    show_if = "totem_enabled",
+  }),
+  totem_target_key = rb.ui.keybind("Kp9", {
+    tab = "Combat",
+    group = "Totem attack",
+    label = "WoW key: pet attack at target",
+    tooltip = "A key whose macro sends the pet at your target: /petattack [@target,harm,nodead]",
+    show_if = "totem_enabled",
+  }),
 
   leave_key = rb.ui.keybind("F7", {
     tab = "Group & chat",
@@ -280,6 +444,10 @@ local OLD_PLACES = {
   Bottom = "Bottom left",
 }
 cfg.hud_position = OLD_PLACES[cfg.hud_position] or cfg.hud_position
+-- Goblin gold was replaced by Clinical; a saved choice of it would have no theme
+if cfg.hud_theme == "Goblin gold" then
+  cfg.hud_theme = "Clinical"
+end
 
 -- A key as the player reads it: bare, and with the side of a modifier
 -- dropped, so LAlt+1 shows as Alt+1 and LCtrl+LShift+F as Ctrl+Shift+F.
@@ -298,18 +466,25 @@ local keys = {
 rotation.select(cfg.rotation_slot)
 overlay.style(cfg.hud_theme, cfg.hud_position)
 
--- What the timer last read from the grid: whether a text box has keyboard
--- focus, and the group and target (lib/grid.luau). Both are nil while the
--- grid cannot be read. grid_checked turns true at the first read, from when
--- a nil chat_open means the addon is missing.
+-- What the background loop last read from the grid: whether a text box has
+-- keyboard focus, and the group and target (lib/grid.luau). Both are nil while
+-- the grid cannot be read. grid_checked turns true at the first read, from
+-- when a nil chat_open means the addon is missing.
 local chat_open, game = nil, nil
 local grid_checked = false
+
+-- Whether the player is typing, as the background loop last read it (at most
+-- 250 ms old). Key presses use this rather than a screen read of their own:
+-- a read holds the engine lock, and every key waits for that lock.
+local function typing()
+  return cfg.chat_detect and chat_open == true
+end
 
 -- Turbo runs unless the player is typing, or a chat line of the script's own
 -- is on its way. An unreadable grid counts as not typing, so turbo keeps
 -- working; the strip says the addon is missing.
 local function turbo_active()
-  return cfg.enabled and not chat.sending() and not (cfg.chat_detect and grid.typing())
+  return cfg.enabled and not chat.sending() and not typing()
 end
 
 -- Turbo keys from Options: lower-case name -> { key, gap }, key the name as
@@ -318,11 +493,72 @@ end
 -- as handlers and the recorder report a name as the key reference spells it
 -- ("R", not "r"); bound and pressed by the name as typed, as only that is
 -- known to reach the game.
+--
+-- With Smart curse on, its key is Smart curse's alone: two binds on one press
+-- would race. A Smart curse key on every device is left off the list; one set
+-- to a single device ("4@<device id>") stays a Turbo key for every other
+-- device, and turbo() leaves that device's presses to Smart curse.
+-- curse_turbo says the key is on the list, so Smart curse sends it on every
+-- tap when it lets the key through, as Turbo would have.
+local curse_key = if cfg.curse_enabled then bare(cfg.curse_key):lower() else nil
+local curse_device = curse_key and cfg.curse_key:match("@(.+)$")
+
+-- The modifiers a key setting itself holds, by rb.input.modifiers() name:
+-- "lctrl+lshift+f" holds ctrl and shift.
+local function modifiers_of(key)
+  local mods = {}
+  for token in (key or ""):gmatch("([^+]+)%+") do
+    mods[(token:gsub("^[lr]", ""))] = true
+  end
+  return mods
+end
+local curse_mods = modifiers_of(curse_key)
+-- The Spell Lock keys are likewise their own, on every device: each one's key,
+-- the unit its macro aims at (the focus, or the mouseover-then-target), and,
+-- as for Smart curse, its modifiers and whether it is on the Turbo list.
+-- lock_keys looks a key up among them.
+local LOCKS = if cfg.lock_enabled
+  then {
+    { setting = "lock_focus_key", unit = grid.living_focus },
+    { setting = "lock_enemy_key", unit = grid.living_enemy },
+  }
+  else {}
+local lock_keys = {}
+for _, lock in LOCKS do
+  lock.key = bare(cfg[lock.setting]):lower()
+  lock.mods = modifiers_of(lock.key)
+  lock.turbo = false
+  lock_keys[lock.key] = lock
+end
+-- A bind on a key also fires with modifiers its setting does not name. Such a
+-- press is another WoW bind (Shift+4 is Will of the Forsaken, Shift+C Devour
+-- Magic at the focus, Shift+D the pet's second target spell), so Smart curse
+-- and Spell Lock treat it as a Turbo key instead.
+local function extra_modifier(mods)
+  for name, held in rb.input.modifiers() do
+    if held and not mods[name] then
+      return true
+    end
+  end
+  return false
+end
+local curse_turbo, curse_gap = false, nil
 local ability_keys = {}
 for _, entry in cfg.keys do
   local key, gap = entry:match("^([^:]+):(%d+)$")
   key = key or entry
-  ability_keys[key:lower()] = { key = key, gap = tonumber(gap) }
+  if key:lower() == curse_key then
+    curse_turbo = true
+    curse_gap = tonumber(gap)
+  end
+  local lock = lock_keys[key:lower()]
+  if lock then
+    lock.turbo = true
+    lock.gap = tonumber(gap)
+  end
+  if (key:lower() ~= curse_key or curse_device) and not lock then
+    ability_keys[key:lower()] = { key = key, gap = tonumber(gap) }
+  end
 end
 
 -- The taps the game gets for an ability key held held_ms, as turbo sends
@@ -352,6 +588,35 @@ for _, key in cfg.stop_keys do
   end
 end
 
+-- Mana fallbacks from Options: "1=H" sends H instead of 1 while the spell on
+-- main bar button 1 lacks the mana. Lower-case key -> { button, key, name },
+-- key the fallback and name the key as typed, which is what binds. An entry
+-- that is not key=fallback, or whose key is not on the main bar, is skipped
+-- with a line in the log.
+local MAIN_BAR_BUTTON = {}
+for button, key in { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "minus", "equal" } do
+  MAIN_BAR_BUTTON[key] = button
+end
+local mana_fallbacks = {}
+for _, entry in cfg.mana_fallbacks do
+  local key, fallback = entry:match("^([^=]+)=(.+)$")
+  local button = key and MAIN_BAR_BUTTON[key:lower()]
+  if button then
+    mana_fallbacks[key:lower()] = { button = button, key = fallback, name = key }
+  else
+    rb.log.warn("mana fallback skipped: " .. entry)
+  end
+end
+-- main bar buttons lacking mana, as the background loop last read them
+local no_mana = {}
+
+-- The key to send for `key`: its fallback while its button lacks the mana.
+-- A cached read, so a press waits for no screen read.
+local function mana_key(key: string): string
+  local fallback = mana_fallbacks[key:lower()]
+  return if fallback and no_mana[fallback.button] then fallback.key else key
+end
+
 -- Anti-AFK presses its key only after a full interval with no key, button or
 -- scroll, then waits another interval. Mouse movement does not count, as the
 -- game's idle timer ignores it. Returning to WoW counts (see focus), which
@@ -364,6 +629,20 @@ end
 
 -- the pass playing now, a token compared by identity; nil when none
 local playing = nil
+
+-- The last press Spell Lock or a guard refused, { text, at }, shown on the
+-- strip for REFUSED_MS so a swallowed key does not look like a dead one.
+local REFUSED_MS = 1500
+local refused = nil
+
+-- The totem the pet-attack key would send the pet at now, as the background
+-- loop last read it: "mouseover" or "target", or nil with none.
+local totem_token = nil
+
+-- What the strip says of the last refused press while it is fresh, else nil.
+local function refusal_text(): string?
+  return if refused and rb.system.time() - refused.at < REFUSED_MS then refused.text else nil
+end
 
 -- Leave group: a second press within LEAVE_CONFIRM_MS confirms, as a group
 -- left by a slip is not got back.
@@ -407,11 +686,13 @@ end
 local SEP = { " · ", "faint" }
 
 -- The status strip's line, as spans, first match wins: the recording, the
--- leave countdown or the pass playing, each with the keys that end it, else
--- the idle segments switched on in Options. The leave countdown comes before
--- the pass, as the leave key works while one plays, and a pass carries the
--- execute and casting cues, as it plays in the fight that needs them. nil when there is
--- nothing to show, which removes the strip.
+-- leave countdown, a press Spell Lock or a guard just refused, or the pass playing, each
+-- with the keys that end it, else the idle segments switched on in Options.
+-- The leave countdown comes before the pass, as the leave key works while one
+-- plays, and a pass carries the execute and casting cues, as it plays in the
+-- fight that needs them. A refusal stands alone, as appended to a full strip
+-- it would fall past the panel's edge. nil when there is nothing to show,
+-- which removes the strip.
 local function status_text()
   if rotation.recording() then
     return {
@@ -438,11 +719,15 @@ local function status_text()
       { math.ceil(leave_left / 1000) .. " s", "text" },
     }
   end
+  local held = refusal_text()
+  if held then
+    return { { held, "warning", true } }
+  end
   if playing then
     local progress = rotation.progress()
     local filled = math.floor(progress * 10)
     local spans = {
-      { "▶ Slot " .. cfg.rotation_slot, "accent", true },
+      { "▶ SLOT " .. cfg.rotation_slot, "accent", true },
       " ",
       { string.rep("█", filled), "accent" },
       { string.rep("░", 10 - filled), "faint" },
@@ -480,12 +765,12 @@ local function status_text()
       then { "OFF", "dim" }
       elseif paused then { "PAUSED", "warning", true }
       else { "ON", "positive", true }
-    add({ "GCD", "accent", true }, "  ", { "Turbo ", "dim" }, turbo)
+    add({ "GCD", "accent", true }, "  ", { "TURBO ", "dim" }, turbo)
     local length = if rotation.ready() then pad(" " .. (pass_length():gsub(" ", "")), 6) else " empty"
-    add({ "Slot " .. cfg.rotation_slot, "text" }, { length, "dim" })
+    add({ "SLOT " .. cfg.rotation_slot, "text" }, { length, "dim" })
   elseif paused and cfg.chat_overlay then
     -- with the strip shown only when it has something to say, a pause is that
-    add({ "Turbo ", "dim" }, { "PAUSED", "warning", true })
+    add({ "TURBO ", "dim" }, { "PAUSED", "warning", true })
   end
   if cfg.afk_enabled and cfg.afk_overlay then
     local left_ms = math.max(0, cfg.afk_interval_s * 1000 - (rb.system.time() - last_activity_at))
@@ -496,10 +781,10 @@ local function status_text()
     add({ "EXECUTE ", "danger", true }, { string.rep("█", target.band + 1) .. string.rep("░", 7 - target.band), "danger", true })
   elseif target and cfg.target_overlay then
     if target.dead then
-      add({ "Target  ", "dim" }, { "dead    ", "dim" })
+      add({ "TARGET  ", "dim" }, { "dead    ", "dim" })
     elseif target.band then
       add(
-        { "Target  ", "dim" },
+        { "TARGET  ", "dim" },
         { string.rep("█", target.band + 1), if target.band >= 4 then "positive" else "warning" },
         { string.rep("░", 7 - target.band), "faint" }
       )
@@ -578,32 +863,64 @@ rb.on("input_scroll", mark_activity)
 -- is open, the bind stands aside, so 1 to 9 reach the menu and pick its rows.
 local tasks = {}
 
+-- One press of a Turbo key: a tap at once, then the repeating loop.
+local function turbo_press(key, gap)
+  if chat.sending() then
+    return
+  end
+  rb.hid.combo(mana_key(key)) -- the first tap is never late
+  local running = tasks[key]
+  if running and running:is_running() then
+    return
+  end
+  local task
+  task = rb.run(function()
+    rb.sleep(cfg.start_delay)
+    while turbo_active() and rb.input.is_down(key) do
+      -- the same key goes up as went down, should mana change mid-tap
+      local tap = mana_key(key)
+      rb.hid.down(tap)
+      rb.sleep(cfg.hold)
+      rb.hid.up(tap)
+      rb.sleep(gap or cfg.gap)
+    end
+    if tasks[key] == task then
+      tasks[key] = nil
+    end
+  end)
+  tasks[key] = task
+end
+
+-- The chords the guards below own, by their bare key: "2" -> { shift }. A
+-- Turbo bind also fires with modifiers, so it stands aside for exactly these,
+-- or a held Shift+2 would repeat past the Life Tap guard's mana check.
+local guarded_chords = {}
+
+local function guard_owns(key)
+  for _, mods in guarded_chords[key:lower()] or {} do
+    local held = rb.input.modifiers()
+    local all = true
+    for name in mods do
+      all = all and held[name]
+    end
+    if all and not extra_modifier(mods) then
+      return true
+    end
+  end
+  return false
+end
+
 local function turbo(key, gap)
   rb.bind(key, function()
-    if chat.sending() then
-      return
-    end
-    rb.hid.combo(key) -- the first tap is never late
-    local running = tasks[key]
-    if running and running:is_running() then
-      return
-    end
-    local task
-    task = rb.run(function()
-      rb.sleep(cfg.start_delay)
-      while turbo_active() and rb.input.is_down(key) do
-        rb.hid.down(key)
-        rb.sleep(cfg.hold)
-        rb.hid.up(key)
-        rb.sleep(gap or cfg.gap)
-      end
-      if tasks[key] == task then
-        tasks[key] = nil
-      end
-    end)
-    tasks[key] = task
+    turbo_press(key, gap)
   end, {
-    when = function()
+    when = function(device)
+      if curse_device and key:lower() == curse_key and device and device.id == curse_device then
+        return false
+      end
+      if guard_owns(key) then
+        return false
+      end
       return not overlay.menu_open() and (chat.sending() or turbo_active())
     end,
   })
@@ -611,6 +928,21 @@ end
 
 for _, ability in ability_keys do
   turbo(ability.key, ability.gap)
+end
+
+-- A mana fallback key that is neither a Turbo key nor the Smart curse key is
+-- bound here, to send its fallback when short of mana. Typing or the menu
+-- open, it reaches WoW as it is.
+for key, fallback in mana_fallbacks do
+  if not ability_keys[key] and key ~= curse_key then
+    rb.bind(fallback.name, function()
+      rb.hid.combo(mana_key(fallback.name))
+    end, {
+      when = function()
+        return not typing() and not overlay.menu_open()
+      end,
+    })
+  end
 end
 
 local function on_off(on)
@@ -702,7 +1034,7 @@ rb.bind(cfg.rotation_play, function()
   show_status()
   rb.run(function()
     rotation.play(function()
-      return playing == pass and not (cfg.chat_detect and grid.typing()) and may_attack()
+      return playing == pass and not typing() and may_attack()
     end, cfg.rotation_speed / 100)
     if playing == pass then
       playing = nil
@@ -711,7 +1043,7 @@ rb.bind(cfg.rotation_play, function()
   end)
 end, {
   when = function()
-    return not rotation.recording()
+    return not (typing() or rotation.recording())
   end,
 })
 
@@ -763,8 +1095,8 @@ end
 --
 -- /stand goes unconditionally. The grid used to carry a "player is seated"
 -- flag so this could skip the chat line, but not every client can report it
--- (the 1.12 client this was probed on has no working signal; see PixelState
--- block 38), and waiting for a "yes" that never came left anti-AFK doing
+-- (the 1.12 client this was probed on has no working signal; see PixelState's
+-- notes on blocks 43-63), and waiting for a "yes" that never came left anti-AFK doing
 -- nothing but the turn. Sending /stand while already standing is a no-op in
 -- the game, so it is cheaper to always ask.
 local afk_task = nil
@@ -892,7 +1224,12 @@ for _, entry in cfg.commands do
           overlay.notice("problem", "Quick command not sent", problem, pretty(key))
         end
       end)
-    end)
+    end, {
+      -- typing, the key types as any other would
+      when = function()
+        return not typing()
+      end,
+    })
     table.insert(commands, { key = key, line = line })
   else
     rb.log.warn("quick command skipped: " .. entry)
@@ -982,6 +1319,50 @@ local function menu_build()
           "Shows on the strip"
         )
       end,
+      keep = true,
+    },
+    {
+      label = "Spell Lock",
+      hint = on_off(cfg.lock_enabled),
+      action = menu_toggle(
+        "lock_enabled",
+        "Spell Lock",
+        "Restart the script to bind " .. pretty(cfg.lock_focus_key) .. " and " .. pretty(cfg.lock_enemy_key),
+        "Restart the script to give " .. pretty(cfg.lock_focus_key) .. " and " .. pretty(cfg.lock_enemy_key) .. " back"
+      ),
+      keep = true,
+    },
+    {
+      label = "Life Tap guard",
+      hint = on_off(cfg.tap_enabled),
+      action = menu_toggle(
+        "tap_enabled",
+        "Life Tap guard",
+        pretty(cfg.tap_key) .. " taps only at or below " .. cfg.tap_max_mana .. "% mana",
+        pretty(cfg.tap_key) .. " taps at any mana"
+      ),
+      keep = true,
+    },
+    {
+      label = "Fel Domination guard",
+      hint = on_off(cfg.summon_enabled),
+      action = menu_toggle(
+        "summon_enabled",
+        "Fel Domination guard",
+        "Summon keys do nothing while a summon is cast",
+        "Summon keys always reach WoW"
+      ),
+      keep = true,
+    },
+    {
+      label = "Totem attack",
+      hint = on_off(cfg.totem_enabled),
+      action = menu_toggle(
+        "totem_enabled",
+        "Totem attack",
+        pretty(cfg.totem_key) .. " sends the pet at a Tremor under the mouse or a targeted totem",
+        pretty(cfg.totem_key) .. " is your usual pet attack again"
+      ),
       keep = true,
     },
     {
@@ -1075,10 +1456,481 @@ rb.on("blur", function()
   overlay.status(nil)
 end)
 
--- The timer. Its two halves take turns every 125 ms, so each runs four times
--- a second and neither holds the script's thread for more than a few screen
--- reads: one runs anti-AFK, finds the grid, reads the chat state, applies
--- Options and redraws, the other reads the group and the target.
+-- Clear focus on death: one press per death. It is armed again once the
+-- focus is gone or alive and you are alive, so a key with no macro behind it
+-- is pressed once, not every tick. Not while a chat line is open or on its
+-- way, where the press would be typed.
+local focus_cleared = false
+
+local function clear_focus_on_death()
+  if not cfg.focus_clear then
+    return
+  end
+  if not grid.focus_or_you_dead() then
+    focus_cleared = false
+  elseif not focus_cleared and not chat.sending() and not grid.typing() then
+    rb.hid.combo(bare(cfg.focus_clear_key))
+    focus_cleared = true
+  end
+end
+
+-- Smart curse. The WoW key for each spell lib/curses.luau can choose; the
+-- player's macros on them cast at the mouseover first, then the target, as
+-- the key's own choice does.
+local SPELL_KEYS = {
+  ["Curse of Tongues"] = "key_tongues",
+  ["Curse of the Elements"] = "key_elements",
+  ["Curse of Weakness"] = "key_weakness",
+  Corruption = "key_corruption",
+  ["Bane of Agony"] = "key_bane",
+}
+
+-- Every tracked cast of yours that goes off, from this key or any other, is
+-- recorded on the enemy it hit: the addon's cast counter says one went off
+-- and which spell, and the panel's last row says on whom. A press the game
+-- refused (range, line of sight, the global cooldown) never moves the
+-- counter, so it is not counted. seen_casts is the counter at the last look.
+local seen_casts = nil
+-- This key's last press: { spell, name, at }. A cast of that spell soon after
+-- is credited to that enemy without reading the panel's last row, as OCR
+-- holds the engine lock for tens of milliseconds; casts from other keys still
+-- read it.
+local last_press = nil
+-- long enough for Corruption's cast time and the addon's next redraw
+local PRESS_CREDIT_MS = 3000
+
+local function curse_log(message)
+  if cfg.curse_debug then
+    rb.log.info("smart curse: " .. message)
+  end
+end
+
+-- What the panel last said of each unit, kept while its serial holds still:
+-- token -> { serial, unit }. A unit's class, creature type, name and whether
+-- it is a player never change, so a tap reuses the read instead of paying for
+-- OCR again.
+local unit_cache = {}
+
+-- The panel's unit for "target", "mouseover" or "focus", with `player` from the bit
+-- grid, from the cache while its serial holds, else read afresh and cached
+-- when it read cleanly: the class snapped to a known word and the serial
+-- unchanged across the read, so the row read is the unit the serial names.
+-- Second result: whether it was cached. Coroutine only.
+local function panel_unit(token)
+  local serial = grid.serial(token)
+  local cached = unit_cache[token]
+  if cached and serial ~= nil and cached.serial == serial then
+    return cached.unit, true
+  end
+  local unit = grid.unit(token)
+  if unit then
+    unit.player = grid.is_player(token)
+  end
+  if unit and unit.class and serial ~= nil and grid.serial(token) == serial then
+    unit_cache[token] = { serial = serial, unit = unit }
+  end
+  return unit, false
+end
+
+-- Records the cast when the counter has moved since the last look: one read
+-- when it has not. Casts are at least a global cooldown apart, so the timer's
+-- look every 250 ms sees each. Coroutine only (the name is an OCR read).
+local function confirm_casts()
+  local count = grid.cast_count()
+  if count == nil or count == seen_casts then
+    return
+  end
+  local cast = grid.player_cast()
+  if not cast or cast.count == seen_casts then
+    return
+  end
+  -- set before the read, so a look from the timer meanwhile records it once
+  local first_look = seen_casts == nil
+  seen_casts = cast.count
+  local spell = curses.SPELLS[cast.kind]
+  if spell and not first_look then
+    local press = last_press
+    local credited = press ~= nil and press.spell == spell and rb.system.time() - press.at < PRESS_CREDIT_MS
+    local name = if credited then press.name else grid.cast_target()
+    if credited then
+      last_press = nil
+    end
+    curses.landed(name, spell, rb.system.time())
+    curse_log(("cast %s landed on %q%s"):format(spell, name or "?", if credited then " (from this key)" else ""))
+  end
+end
+
+-- An enemy dies and comes back clean, so what was on it is forgotten when the
+-- timer sees your target turn dead. Its name is the cached read, as the
+-- target serial has not moved since it was alive. Coroutine only.
+local target_dead = false
+
+local function forget_dead_target()
+  local dead = game ~= nil and game.target ~= nil and game.target.dead
+  if dead and not target_dead then
+    local unit = panel_unit("target")
+    curses.forget(unit and unit.name)
+    curse_log(("target %q died: forgotten"):format(unit and unit.name or "?"))
+  end
+  target_dead = dead
+end
+
+-- One tap at a living enemy under the mouse, else a living enemy target:
+-- presses the chosen spell's key and returns true. Returns false only with no
+-- enemy (or the grid unread), the one case the key itself may pass to WoW.
+-- Reasons go to the debug log.
+-- Reads the fewest squares it can and the panel row only when the unit
+-- changed, as the time they take is how late the spell key goes out.
+-- Recording casts is left to the timer: it looks four times a second, well
+-- inside the global cooldown that follows any cast. Coroutine only.
+local function smart_curse(): boolean
+  local started = rb.system.time()
+  local token = grid.living_enemy()
+  local unit, cached = nil, false
+  if token then
+    unit, cached = panel_unit(token)
+  end
+  if not token then
+    curse_log("no living enemy under the mouse or targeted")
+    return false
+  end
+  if not unit then
+    -- an enemy the panel could not name: the default curse, which helps
+    -- against anyone, rather than nothing
+    local key = mana_key(bare(cfg.key_elements))
+    rb.hid.combo(key)
+    last_press = nil
+    curse_log(("%s unread -> Curse of the Elements (key %s, %d ms)"):format(token, key, rb.system.time() - started))
+    return true
+  end
+  local spell = curses.choose(unit, rb.system.time())
+  local key = spell and bare(cfg[SPELL_KEYS[spell]])
+  if key then
+    -- short of mana, its fallback goes instead, and no cast of the spell is
+    -- awaited
+    local sent = mana_key(key)
+    rb.hid.combo(sent)
+    last_press = if sent == key then { spell = spell, name = unit.name, at = rb.system.time() } else nil
+    key = sent
+  end
+  curse_log(("%s %s%s/%s %q -> %s (%s%d ms%s)"):format(
+    token, tostring(unit.class), if unit.player == false then " npc" else "", tostring(unit.creature_type),
+    unit.name or "?", spell or "nothing (totem)", if key then "key " .. key .. ", " else "",
+    rb.system.time() - started, if cached then ", cached" else ""))
+  return true
+end
+
+-- The key taps once at once and, held with Turbo on, again after Turbo's
+-- wait and then every press length plus gap, choosing afresh each tap, as a
+-- Turbo key repeats. One loop at a time. The bind takes the key, except with
+-- a modifier its setting does not name (extra_modifier); with
+-- "Let the key through to WoW" a tap with no enemy sends the key itself, on
+-- the first tap, or on every tap when it is a Turbo key, as Turbo would have.
+-- Only then: sent beside a smart spell, whatever WoW has on the key would race
+-- it for the global cooldown. And only while the hold has met no enemy yet: a
+-- target switch mid-hold leaves a tap or two with none, and the key sent then
+-- lands on the new target.
+local curse_task = nil
+-- when the player let go of the key, from the bind's release: the hold ends
+-- on that, not on polling the key, so not a tap goes out after release
+local curse_released_at = nil
+
+rb.bind(cfg.curse_key, function()
+  if extra_modifier(curse_mods) then
+    turbo_press(bare(cfg.curse_key), curse_gap)
+    return
+  end
+  curse_released_at = nil
+  if curse_task and curse_task:is_running() then
+    return
+  end
+  local key = bare(cfg.curse_key)
+  curse_task = rb.run(function()
+    local started, taps = rb.system.time(), 0
+    curse_log("key down")
+    -- Taps keep Turbo's beat: each is due a fixed time after the last was
+    -- due, so the reads and the held press come out of the wait rather than
+    -- adding to it, and the key repeats as fast as a Turbo key.
+    local due = started
+    local first = true
+    local met_enemy = false
+    repeat
+      if not (chat.sending() or typing()) then
+        met_enemy = smart_curse() or met_enemy
+        if not met_enemy and cfg.curse_pass and (first or curse_turbo) then
+          -- held for Turbo's press length, as a Turbo tap is: WoW shows a
+          -- button pressed only while its key is down, so an instant press
+          -- works but never lights the button
+          local tap = mana_key(key)
+          rb.hid.down(tap)
+          rb.sleep(cfg.hold)
+          rb.hid.up(tap)
+          curse_log("let through: " .. tap)
+        end
+      end
+      taps += 1
+      -- a tap that ran past its slot (an OCR read) does not leave the next
+      -- ones bunched up to catch up: the beat restarts from now
+      due = math.max(due, rb.system.time() - (cfg.hold + cfg.gap))
+        + (if first then cfg.start_delay else cfg.hold + cfg.gap)
+      first = false
+      rb.sleep(math.max(1, due - rb.system.time()))
+    -- the key's own state backs the release up, so a missed release cannot
+    -- leave the loop running
+    until curse_released_at or not cfg.enabled or not rb.input.is_down(key)
+    curse_log(("key up after %d taps, %d ms; stopped %d ms after release"):format(
+      taps, rb.system.time() - started, rb.system.time() - (curse_released_at or rb.system.time())))
+  end)
+end, {
+  -- With a modifier the setting does not name, the press is a Turbo key's
+  -- when the key is on the Turbo list, and else goes to WoW untouched.
+  when = function()
+    if not cfg.curse_enabled then
+      return false
+    end
+    if extra_modifier(curse_mods) then
+      return curse_turbo and not overlay.menu_open() and (chat.sending() or turbo_active())
+    end
+    -- Typing, the key types; with the menu open, it picks a row, as for every
+    -- other key that can be a letter or a digit.
+    return not (typing() or overlay.menu_open() or rotation.recording())
+  end,
+  release = function()
+    curse_released_at = rb.system.time()
+  end,
+})
+
+-- Spell Lock's rules, from the old WeakAuras "cs immune" check. Class rules
+-- are for players: NPCs report a class too, mostly WARRIOR on this client,
+-- and would never be locked.
+local LOCK_NEVER = { WARRIOR = true, HUNTER = true, ROGUE = true }
+local LOCK_ALWAYS = { PALADIN = true, PRIEST = true, DRUID = true, SHAMAN = true }
+
+-- Why Spell Lock should not go at `token` now, as the strip says it, or nil
+-- when it should. A cast name or class the OCR cannot read counts against
+-- nothing, so an unreadable panel lets the key through. Channels count as
+-- casts (the old helper missed them, so Health Funnel never matched). Range
+-- comes first, as it costs one pixel read: a Felhunter the game says cannot
+-- reach the unit would run in and lock too late, so nothing goes.
+-- Coroutine only: the class and the cast name can be OCR reads.
+local function lock_refusal(token: string): string?
+  if grid.pet_out_of_range(token) then
+    return "Pet out of range"
+  end
+  local unit = if grid.is_player(token) then panel_unit(token) else nil
+  local class = unit and unit.class
+  if class and LOCK_NEVER[class] then
+    return class
+  end
+  local cast = grid.cast(token)
+  if cast and cast.interruptible then
+    return grid.snap(grid.cast_name(token), cfg.lock_bait)
+  end
+  if class and LOCK_ALWAYS[class] then
+    return nil
+  end
+  return if cast then "can't interrupt" else "not casting"
+end
+
+-- Why Seduction should not go at `token` now, as the strip says it, or nil
+-- when it should. It lands on Humanoids only, and a Succubus sent at anything
+-- else runs all the way there before the game says "Invalid target"; out of
+-- range it would run in and land too late. A creature type the OCR cannot
+-- read lets the key through. Coroutine only: the type can be an OCR read.
+local function seduce_refusal(token: string): string?
+  if grid.pet_out_of_range(token) then
+    return "Pet out of range"
+  end
+  local unit = panel_unit(token)
+  local kind = unit and unit.creature_type
+  return if kind and kind ~= "Humanoid" then kind else nil
+end
+
+-- As the old helper did, a press reads the pixels afresh, as a cast starts or
+-- ends in less than the loop's quarter second, and either swallows the key or
+-- sends the same key on; there is no fallback to another unit. The macros
+-- cast Seduction instead with a Succubus out, at the same unit, so the keys
+-- gate that too. With neither pet out, or no living enemy on the key's unit,
+-- it goes on untouched.
+-- Not while typing, recording or the menu is open, when the key reaches WoW
+-- as it is. The press also reads the typing square itself, as the loop's
+-- reading can be a quarter second old and a refusal would eat a letter.
+-- Held, the key repeats on Turbo's beat as the guards below do, judging afresh
+-- each time: a press refused, or sent while the pet is still on its global
+-- cooldown, is tried again, and once the lock lands the cast is gone and the
+-- refusals stop it. The log takes a line only when the outcome changes, as a
+-- held key is many presses. One loop per key.
+for _, lock in LOCKS do
+  local task = nil
+  rb.bind(cfg[lock.setting], function()
+    if extra_modifier(lock.mods) then
+      turbo_press(bare(cfg[lock.setting]), lock.gap)
+      return
+    end
+    if task and task:is_running() then
+      return
+    end
+    task = rb.run(function()
+      local wait, logged = cfg.start_delay, nil
+      repeat
+        -- A modifier added mid-hold changes the input to that chord (Shift+D is
+        -- Devour Magic at the target), so it goes on exactly as a fresh press of
+        -- the chord would: repeating through Turbo when the key is a Turbo key,
+        -- else one tap of the bare key with the modifier still down (not a
+        -- combo, which would let go of it). Either way the gated hold is over.
+        if extra_modifier(lock.mods) then
+          if lock.turbo then
+            turbo_press(bare(cfg[lock.setting]), lock.gap)
+          else
+            rb.hid.down(lock.key)
+            rb.sleep(cfg.hold)
+            rb.hid.up(lock.key)
+          end
+          break
+        end
+        local gate = if grid.typing() then nil
+          elseif grid.felhunter() then "LOCK"
+          elseif grid.succubus() then "SEDUCE"
+          else nil
+        local token = if gate then lock.unit() else nil
+        local reason = if not token then nil
+          elseif gate == "LOCK" then lock_refusal(token)
+          else seduce_refusal(token)
+        local outcome = if reason then "NO " .. gate .. " " .. token .. ": " .. reason
+          else (gate or "LOCK") .. " sent " .. (token or "untouched")
+        if outcome ~= logged then
+          rb.log.info(outcome)
+          logged = outcome
+        end
+        if reason then
+          refused = { text = outcome, at = rb.system.time() }
+          show_status()
+        else
+          rb.hid.combo(bare(cfg[lock.setting]))
+        end
+        rb.sleep(wait)
+        wait = cfg.gap
+      until not (turbo_active() and rb.input.is_down(lock.key))
+    end)
+  end, {
+    when = function()
+      if not cfg.lock_enabled then
+        return false
+      end
+      if extra_modifier(lock.mods) then
+        return lock.turbo and not overlay.menu_open() and (chat.sending() or turbo_active())
+      end
+      return not (typing() or chat.sending() or overlay.menu_open() or rotation.recording())
+    end,
+  })
+end
+
+-- Life Tap and Fel Domination guards: as Spell Lock does, a press reads the
+-- pixels afresh, and the typing square too, then either swallows the key or
+-- sends it on; each guard has its own reason to refuse. Their keys are
+-- chords on Turbo keys (Shift+2, Ctrl+1): a bind naming the modifier takes
+-- the press before the Turbo bind on the bare key, as the play key's does,
+-- so plain 2 stays a Turbo key, and a guard standing aside hands the press
+-- to Turbo. What goes on is the bare key: the player's modifier is still
+-- down, so WoW gets the chord, as from a Turbo key pressed with a modifier,
+-- and a combo would let go of a Shift the player still holds.
+local function tap_refusal(): string?
+  local mana = grid.mana()
+  return if mana and mana > cfg.tap_max_mana then "NO TAP " .. mana .. "%" else nil
+end
+
+-- One read: a second press of a summon macro would /stopcasting the summon.
+local function summon_refusal(): string?
+  return if grid.summoning() then "NO SUMMON already casting" else nil
+end
+
+local GUARDS = { { enabled = "tap_enabled", key = cfg.tap_key, refusal = tap_refusal } }
+for _, key in cfg.summon_keys do
+  table.insert(GUARDS, { enabled = "summon_enabled", key = key, refusal = summon_refusal })
+end
+-- Held, a guard key repeats on Turbo's beat (its wait, press length and gap),
+-- as the Turbo key it is a chord of would, checking afresh before every tap:
+-- held Life Tap taps until the mana limit, then stops tapping. A tap is held
+-- for the press length so WoW lights the button. One loop per guard.
+for _, guard in GUARDS do
+  local mods = modifiers_of(bare(guard.key):lower())
+  local sent = bare(guard.key):match("[^+]+$")
+  guarded_chords[sent:lower()] = guarded_chords[sent:lower()] or {}
+  table.insert(guarded_chords[sent:lower()], mods)
+  local task = nil
+  rb.bind(guard.key, function()
+    if task and task:is_running() then
+      return
+    end
+    task = rb.run(function()
+      local wait = cfg.start_delay
+      repeat
+        local reason = if not grid.typing() then guard.refusal() else nil
+        if reason then
+          refused = { text = reason, at = rb.system.time() }
+          show_status()
+        else
+          rb.hid.down(sent)
+          rb.sleep(cfg.hold)
+          rb.hid.up(sent)
+        end
+        rb.sleep(wait)
+        wait = cfg.gap
+      until not (turbo_active() and rb.input.is_down(sent))
+    end)
+  end, {
+    when = function()
+      return cfg[guard.enabled] and not extra_modifier(mods)
+        and not (typing() or chat.sending() or overlay.menu_open() or rotation.recording())
+    end,
+  })
+end
+
+-- Totem attack, the old wow.ahk's two rules: a Tremor Totem under the mouse
+-- comes first, as it breaks your Fear, then any totem you have targeted.
+local TOTEM_KEYS = { mouseover = "totem_mouseover_key", target = "totem_target_key" }
+
+-- The totem to send the pet at now, or nil. The panel names each unit once
+-- and the cache keeps it while the unit holds, so a look costs a few pixel
+-- reads. Coroutine only.
+local function totem_unit(): string?
+  if grid.living_enemy() == "mouseover" then
+    local unit = panel_unit("mouseover")
+    if unit and unit.name == "Tremor Totem" then
+      return "mouseover"
+    end
+  end
+  local target = enemy()
+  if target and not target.dead then
+    local unit = panel_unit("target")
+    if unit and unit.creature_type == "Totem" then
+      return "target"
+    end
+  end
+  return nil
+end
+
+-- The bind takes the key only while the loop has seen a totem; any other
+-- press, a scroll included, reaches WoW untouched. The token is read once,
+-- as the loop may clear it between the check and the press.
+rb.bind(cfg.totem_key, function()
+  local token = totem_token
+  if token then
+    rb.hid.combo(bare(cfg[TOTEM_KEYS[token]]))
+  end
+end, {
+  when = function()
+    return cfg.totem_enabled and totem_token ~= nil
+      and not (typing() or chat.sending() or overlay.menu_open() or rotation.recording())
+  end,
+})
+
+-- The background loop. Its two halves take turns every 125 ms, so each runs
+-- four times a second: one runs anti-AFK, reads the chat state, applies
+-- Options and redraws, the other reads the group and the target and looks
+-- for a cast of yours to record. It is a coroutine, not a timer, so every
+-- screen read in it yields first (lib/grid.luau) and no key the player
+-- presses waits behind more than one read.
 local chat_turn = false
 
 local function tick()
@@ -1105,33 +1957,62 @@ local welcomed = false
 
 -- Coming back to WoW counts as activity, as time spent elsewhere is not idle
 -- time the game saw, and applies what Options changed meanwhile before any
--- key is pressed.
+-- key is pressed. The window may have moved meanwhile, so the grid is
+-- searched for again.
 rb.on("focus", function()
   mark_activity()
-  tick()
-  if not welcomed then
-    welcomed = true
-    local last = if chat_open == nil
-      then keys.menu .. " > PixelState addon installs the addon"
-      else keys.menu .. " opens the menu"
-    overlay.notice(
-      "welcome",
-      "GCD Goblin ready",
-      "Hold a Turbo key to repeat it\n" .. keys.play .. " plays a recorded rotation\n" .. last,
-      keys.menu
-    )
-  end
-  if pending_cancel then
-    overlay.notice("done", "Recording cancelled", "You left WoW · slot " .. pending_cancel .. " is unchanged")
-    pending_cancel = nil
-  end
+  grid.lose()
+  rb.run(function()
+    tick()
+    if not welcomed then
+      welcomed = true
+      local last = if chat_open == nil
+        then keys.menu .. " > PixelState addon installs the addon"
+        else keys.menu .. " opens the menu"
+      overlay.notice(
+        "welcome",
+        "GCD Goblin ready",
+        "Hold a Turbo key to repeat it\n" .. keys.play .. " plays a recorded rotation\n" .. last,
+        keys.menu
+      )
+    end
+    if pending_cancel then
+      overlay.notice("done", "Recording cancelled", "You left WoW · slot " .. pending_cancel .. " is unchanged")
+      pending_cancel = nil
+    end
+  end)
 end)
 
-rb.timer.every(125, function()
-  chat_turn = not chat_turn
-  if chat_turn then
-    tick()
-  else
-    game = grid.game()
+rb.run(function()
+  while true do
+    chat_turn = not chat_turn
+    if chat_turn then
+      tick()
+    else
+      game = grid.game()
+      clear_focus_on_death()
+      if next(mana_fallbacks) then
+        no_mana = grid.no_mana() or {}
+      end
+      if cfg.curse_enabled then
+        confirm_casts()
+        forget_dead_target()
+      end
+      totem_token = if cfg.totem_enabled then totem_unit() else nil
+      -- the classes a lock key would read, so a press pays for the cast name
+      -- alone; with a Succubus, the creature type a Seduce key would read
+      if cfg.lock_enabled then
+        local felhunter = grid.felhunter()
+        if felhunter or grid.succubus() then
+          for _, lock in LOCKS do
+            local token = lock.unit()
+            if token and (not felhunter or grid.is_player(token)) then
+              panel_unit(token)
+            end
+          end
+        end
+      end
+    end
+    rb.sleep(125)
   end
 end)
