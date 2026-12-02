@@ -1,12 +1,18 @@
--- Encodes player and target state into a row of one-pixel squares at the
+-- Encodes player and target state into a row of small squares at the
 -- bottom-left of the screen so an external program (gcdeath) can read it
 -- by sampling pixel colors. The top-left corner is left to other addons'
 -- strips, such as WoW AI's, which would cover the grid there.
 --
--- Square N is the pixel N to the right of square 0, the grid's top-left
--- pixel, which is always magenta (255, 0, 255): the anchor a reader finds
--- the rest from. Every other square uses only full-off and full-on channels,
--- which read true under any gamma, HDR or color filter: a channel is a bit,
+-- Each square is BLOCK_SIZE game pixels across and tall, and square N starts
+-- N * BLOCK_SIZE pixels to the right of square 0, the grid's top-left
+-- square, which is always magenta (255, 0, 255): the anchor a reader finds
+-- the rest from. A second magenta square, FAR_ANCHOR squares along the same
+-- row, lets the reader measure how many screen pixels a game pixel covers
+-- when the game draws at a lower resolution than the screen and stretches
+-- the picture; it reads each square at its middle, which that stretching
+-- leaves unblended. Every other square uses only full-off and full-on
+-- channels, which read true under any gamma, HDR or color filter: a channel
+-- is a bit,
 -- 1 when above half, and a square's value is red * 4 + green * 2 + blue
 -- (0-7). A number wider than 3 bits spans consecutive squares, highest bits
 -- first. Squares that carry nothing are not drawn, so the game shows through
@@ -136,17 +142,23 @@ local CLASS_SPELLS = {
 local NO_SPELLS = { tracked = {}, gates = {}, protected = {} }
 local spells = NO_SPELLS
 
-local BLOCK_SIZE = 1
+-- Four pixels a side keep each square's middle pure magenta, black or white
+-- when the game's picture is stretched by up to 2.25 times and the scaler
+-- blends every edge with its neighbour.
+local BLOCK_SIZE = 4
+-- the square, well past the end of the row, that holds the second anchor
+local FAR_ANCHOR = 160
 -- the grid's distance from the screen's left and bottom edges, the same on
 -- both, so the grid and the panel on it never touch an edge of the screen
 local MARGIN = 6
 local GRID_COLUMNS = 64
--- The squares are the top row of a frame this tall: the rows under it stay
--- empty, and the panel stands on its top edge where gcdeath looks for it.
+-- The squares are the top of a frame this many pixels tall: the pixels under
+-- them stay empty, and the panel stands on its top edge where gcdeath looks
+-- for it.
 local GRID_ROWS = 6
 -- One square of 3 bits, so it runs 1 to 7 and then starts again at 1: never
 -- 8, which reads as 0.
-local GRID_VERSION = 5
+local GRID_VERSION = 6
 -- squares that carry nothing, first to last of each run: not drawn
 local UNUSED = { { 1, 5 }, { 21, 29 }, { 41, 41 } }
 -- the square that says the health thermometer is drawn; its 7 squares follow
@@ -161,7 +173,7 @@ local PROTECTED_CAST = 62
 -- reader refuses the press rather than let the pet run in and land it too late.
 local GATE_RANGE = 63
 -- The strip is redrawn this often rather than every frame, so all the squares
--- hold the same values while a reader samples them one pixel at a time.
+-- hold the same values while a reader samples them one square at a time.
 local UPDATE_SECONDS = 0.05
 -- A narrow face at 10 pixels, Roboto Condensed (SIL OFL, licence beside it),
 -- carried with the addon so the panel reads the same whatever fonts a player
@@ -189,15 +201,19 @@ local frame = CreateFrame("Frame", "gcdeathFrame", UIParent)
 frame:SetIgnoreParentScale(true)
 frame:SetFrameStrata("TOOLTIP")
 frame:SetPoint("BOTTOMLEFT", MARGIN, MARGIN)
-frame:SetSize(BLOCK_SIZE * GRID_COLUMNS, BLOCK_SIZE * GRID_ROWS)
+frame:SetSize(BLOCK_SIZE * GRID_COLUMNS, GRID_ROWS)
 
 local blocks = {}
-for i = 0, GRID_COLUMNS - 1 do
+local function newBlock(i)
     local texture = frame:CreateTexture(nil, "OVERLAY")
     texture:SetSize(BLOCK_SIZE, BLOCK_SIZE)
     texture:SetPoint("TOPLEFT", i * BLOCK_SIZE, 0)
-    blocks[i] = texture
+    return texture
 end
+for i = 0, GRID_COLUMNS - 1 do
+    blocks[i] = newBlock(i)
+end
+blocks[FAR_ANCHOR] = newBlock(FAR_ANCHOR)
 for _, run in ipairs(UNUSED) do
     for i = run[1], run[2] do
         blocks[i]:Hide()
@@ -667,6 +683,7 @@ local function onEvent(_, event, first, second, third)
 end
 
 blocks[0]:SetColorTexture(1, 0, 1)
+blocks[FAR_ANCHOR]:SetColorTexture(1, 0, 1)
 setBits(7, 1, GRID_VERSION)
 setBits(43, 1, 0)
 setBits(44, 1, 0)

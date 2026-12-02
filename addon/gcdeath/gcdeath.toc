@@ -2,6 +2,6 @@
 ## Title: gcdeath
 ## IconTexture: Interface\Icons\INV_Gizmo_RocketBoot_01
 ## Notes: gcdeath's eyes in the game: encodes player and target state as pixels in the bottom-left corner for the Rebind script to read.
-## Version: 1.5
+## Version: 1.6
 
 gcdeath.lua

@@ -1,7 +1,10 @@
 -- lib/grid.luau
 -- Reads the gcdeath addon's pixel grid in the game's bottom-left corner
--- (addon/gcdeath/README.md is its spec): one pixel per square, square 0
--- the magenta anchor, each colour channel of a bit square fully on or off.
+-- (addon/gcdeath/README.md is its spec): squares of 4 game pixels a side,
+-- square 0 the magenta anchor, each colour channel of a bit square fully on
+-- or off. The game may draw at a lower resolution than the screen and
+-- stretch its picture, which blends every square's edges, so the scale is
+-- measured from two magenta anchors and each square is read at its middle.
 -- Full-on and full-off read true under any gamma, brightness or contrast
 -- setting, so a tolerance of 0.5 is used throughout: only a clearly white or
 -- clearly black channel counts.
@@ -17,9 +20,19 @@ local grid = {}
 
 -- The anchor is searched for, not assumed near the window's corner: Rebind
 -- gives a window's outer rectangle, and in windowed mode the border comes
--- between it and the game's own pixels (8 across), and the grid's six rows
--- stand above the bottom edge.
-local ANCHOR_REACH = { x = 16, y = 48 }
+-- between it and the game's own pixels (8 across), and the grid stands 6
+-- game pixels in from the left and bottom edges, more on a stretched picture.
+local ANCHOR_REACH = { x = 32, y = 48 }
+-- game pixels a side of a square, and the square that holds the second anchor
+local BLOCK, FAR_ANCHOR = 4, 160
+-- The largest stretch read: 2.25 screen pixels a game pixel, such as 1080
+-- lines on a 2160 screen. The second anchor is searched for past where
+-- square 63 can end at this stretch and short of where it can start at 1.
+local MAX_SCALE = 2.25
+-- A scaler blends each edge of a square with its neighbour, so the first
+-- pixel that reads pure magenta sits about this many game pixels inside the
+-- anchor.
+local EDGE_BLEND = 0.6
 local TYPING, GROUP_AND_TARGET, TARGET_KIND, TARGET_KNOWN, HEALTH_BAND = 6, 10, 11, 13, 14
 -- your class ID's two squares, and the class token each ID stands for: the
 -- game's numbering, which skips 6 and 10 (neither class exists on WoW Forever)
@@ -57,13 +70,13 @@ local PROTECTED_CAST = 62
 -- gate's spell cannot reach it
 local GATE_RANGE, GATE_RANGE_BITS = 63, { target = 4, focus = 2, mouseover = 1 }
 
-local VERSION, GRID_VERSION = 7, 5
+local VERSION, GRID_VERSION = 7, 6
 -- The text panel (README "The text panel"): one row per unit, in this order,
 -- of three cells (class, creature type, name) whose left edges sit at these x
 -- offsets, then one row with the name your last tracked cast landed on, then
 -- one row per unit, in the same order, with the name of what it is casting.
--- Its text's top-left pixel is `above` pixels above square 0 and `left` right
--- of it.
+-- Its text's top-left pixel is `above` game pixels above square 0's top edge
+-- and `left` right of its left edge; every length here is in game pixels.
 local PANEL = { above = 89, left = 5, width = 266, row = 12, columns = { 2, 61, 144 } }
 local PANEL_UNITS = { "target", "mouseover", "focus" }
 -- the OCR reads the 10 pixel text enlarged this many times
@@ -87,7 +100,9 @@ local TOTEMS = {
   "Wrath of Air Totem", "Sentry Totem",
 }
 
--- where grid.chat() last found the anchor, as { x, y } on screen, and whether
+-- where grid.chat() last found the grid: { x, y } the screen position of
+-- square 0's top-left corner, `scale` screen pixels per game pixel and `row`
+-- the screen row through the squares' middles; and whether
 -- the grid there is a version with the squares and panel read below; the
 -- version only changes on a /reload, so it is read once per find, not per read
 local anchor = nil
@@ -102,6 +117,11 @@ local function breathe()
   end
 end
 
+-- The screen column through the middle of `square`.
+local function spot(at, square: number): number
+  return math.floor(at.x + (square + 0.5) * BLOCK * at.scale)
+end
+
 -- Every reader below takes the anchor once, on entry, and passes it down as
 -- `at`: a read yields first, and while it sleeps another coroutine can lose
 -- the grid (grid.lose() on focus, or chat() dropping an anchor whose typing
@@ -111,14 +131,14 @@ end
 -- spot is harmless where indexing nil is not.
 local function shows(at, square, color)
   breathe()
-  local x = at.x + square
-  return rb.screen.search_color({ x, at.y, x + 1, at.y + 1 }, color, 0.5) ~= nil
+  local x = spot(at, square)
+  return rb.screen.search_color({ x, at.row, x + 1, at.row + 1 }, color, 0.5) ~= nil
 end
 
 -- A bit square's value, 0 to 7: red is 4, green 2, blue 1.
 local function value(at, square)
   breathe()
-  local hex = rb.screen.pixel_hex(at.x + square, at.y)
+  local hex = rb.screen.pixel_hex(spot(at, square), at.row)
   local function bit(from)
     return if tonumber(hex:sub(from, from + 1), 16) > 127 then 1 else 0
   end
@@ -139,11 +159,12 @@ local function typing_square(at): boolean?
 end
 
 -- Reads whether a text box has keyboard focus: true or false, or nil when the
--- grid cannot be read (addon off or older than its one-pixel squares, corner
+-- grid cannot be read (addon off or older than its 4-pixel squares, corner
 -- covered). The grid is searched for only when the last place it was found no
--- longer shows it, or after grid.lose(): a search and the version read cost
--- two more screen reads. While the version found is not this reader's, it is
--- read again on every look, so a /reload into an updated addon is picked up.
+-- longer shows it, or after grid.lose(): the two anchor searches and the
+-- version read cost three more screen reads. While the version found is not
+-- this reader's, it is read again on every look, so a /reload into an
+-- updated addon is picked up.
 function grid.chat()
   local at = anchor
   if at then
@@ -155,20 +176,39 @@ function grid.chat()
       return typing
     end
   end
+  anchor = nil
   local w = rb.system.window()
-  breathe()
-  local found = nil
-  if w and w.width > 0 then
-    found = rb.screen.search_color(
-      { w.x, w.y + w.height - ANCHOR_REACH.y, w.x + ANCHOR_REACH.x, w.y + w.height },
-      "ff00ff",
-      0.1
-    )
-  end
-  anchor = found
-  if not found then
+  if not w or w.width <= 0 then
     return nil
   end
+  breathe()
+  local near = rb.screen.search_color(
+    { w.x, w.y + w.height - ANCHOR_REACH.y, w.x + ANCHOR_REACH.x, w.y + w.height },
+    "ff00ff",
+    0.1
+  )
+  if not near then
+    return nil
+  end
+  breathe()
+  local far = rb.screen.search_color({
+    near.x + math.ceil(64 * BLOCK * MAX_SCALE),
+    near.y,
+    math.min(near.x + math.ceil((FAR_ANCHOR + 1) * BLOCK * MAX_SCALE), w.x + w.width),
+    near.y + 1,
+  }, "ff00ff", 0.1)
+  if not far then
+    return nil
+  end
+  local scale = (far.x - near.x) / (FAR_ANCHOR * BLOCK)
+  local top = near.y - EDGE_BLEND * scale
+  local found = {
+    x = near.x - EDGE_BLEND * scale,
+    y = top,
+    scale = scale,
+    row = math.floor(top + BLOCK / 2 * scale),
+  }
+  anchor = found
   current = value(found, VERSION) == GRID_VERSION
   local typing = typing_square(found)
   if typing == nil then
@@ -194,16 +234,23 @@ end
 -- more), or nil when the game gives it neither to the addon nor to the
 -- thermometer. The thermometer's white squares come first, so the first
 -- black square from its flag on says everything in one read: the flag itself
--- when the thermometer is off, else the band's own position.
+-- when the thermometer is off, else the band's own position. On a stretched
+-- picture the first pixel that reads black can be the blend at the edge
+-- between the last white square and the first black one, so the band is
+-- counted in squares from the flag's middle to that edge.
 local function health_band(at)
-  local first = at.x + THERMOMETER
+  local first = spot(at, THERMOMETER)
   breathe()
-  local black = rb.screen.search_color({ first, at.y, at.x + THERMOMETER_LAST + 1, at.y + 1 }, "000000", 0.5)
+  local black = rb.screen.search_color(
+    { first, at.row, spot(at, THERMOMETER_LAST) + 1, at.row + 1 },
+    "000000",
+    0.5
+  )
   if not black then
     return 7
   end
   if black.x > first then
-    return black.x - first - 1
+    return math.round((black.x - first) / (BLOCK * at.scale) + 0.5) - 1
   end
   return if value(at, TARGET_KNOWN) // 2 % 2 == 1 then value(at, HEALTH_BAND) else nil
 end
@@ -497,24 +544,37 @@ local function unit(cells)
   }
 end
 
--- Panel unit rows first to last (1-based) in one OCR pass, each as its cells.
--- The OCR's time grows with the area read: about 15 ms a row.
-local function read_rows(at, first: number, last: number)
-  local top = at.y - PANEL.above + (first - 1) * PANEL.row
+-- Panel rows first to last (1-based) in one OCR pass, as the page and the
+-- region's left and top edges on screen. The OCR's time grows with the area
+-- read: about 15 ms a row at one screen pixel a game pixel.
+local function read_panel(at, first: number, last: number)
+  local left = math.floor(at.x + PANEL.left * at.scale)
+  local top = math.floor(at.y + (-PANEL.above + (first - 1) * PANEL.row) * at.scale)
   breathe()
   local page = rb.screen.read({
-    region = { x = at.x + PANEL.left, y = top, w = PANEL.width, h = PANEL.row * (last - first + 1) },
+    region = {
+      x = left,
+      y = top,
+      w = math.ceil(PANEL.width * at.scale),
+      h = math.ceil(PANEL.row * (last - first + 1) * at.scale),
+    },
     scale = PANEL_SCALE,
   })
+  return page, left, top
+end
+
+-- Panel unit rows first to last (1-based) in one OCR pass, each as its cells.
+local function read_rows(at, first: number, last: number)
+  local page, left, top = read_panel(at, first, last)
   local rows = {}
   for i = first, last do
     rows[i] = table.create(#PANEL.columns, "")
   end
   for _, word in page.words do
-    local cells = rows[first + math.clamp((word.cy - top) // PANEL.row, 0, last - first)]
+    local cells = rows[first + math.clamp((word.cy - top) // (PANEL.row * at.scale), 0, last - first)]
     local column = 1
     for i, x in PANEL.columns do
-      if word.cx - at.x - PANEL.left >= x then
+      if word.cx - left >= x * at.scale then
         column = i
       end
     end
@@ -538,11 +598,7 @@ end
 -- One full-width panel row (1-based) in one OCR pass, as panel_name() gives
 -- its words joined.
 local function row_text(at, row: number): string?
-  breathe()
-  local page = rb.screen.read({
-    region = { x = at.x + PANEL.left, y = at.y - PANEL.above + PANEL.row * (row - 1), w = PANEL.width, h = PANEL.row },
-    scale = PANEL_SCALE,
-  })
+  local page = read_panel(at, row, row)
   local words = {}
   for _, word in page.words do
     table.insert(words, word.text)

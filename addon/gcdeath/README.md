@@ -19,24 +19,50 @@ Enable gcdeath on the character select AddOns screen.
 
 ## Layout
 
-The squares sit on the top row of a frame 64 pixels wide and 6 tall in the
+Lengths here are in game pixels: the pixels the game draws, which are
+screen pixels unless the game draws at a lower resolution than the screen
+and stretches its picture to fill it.
+
+The squares sit at the top of a frame 256 pixels wide and 6 tall in the
 bottom-left corner of the screen, 6 pixels in from the left and bottom edges
-(`MARGIN`), so neither it nor the panel on it touches an edge. The rows under
-the squares are left empty. The top-left corner is left free because other
-addons draw there: WoW AI's message strip would cover the grid. Each square is
-a single screen pixel (`BLOCK_SIZE` in `gcdeath.lua`), and square N is the
-pixel N to the right of square 0, on its row. Counted from the screen's
-top-left, 0-based:
+(`MARGIN`), so neither it nor the panel on it touches an edge. The pixels
+under the squares are left empty. The top-left corner is left free because
+other addons draw there: WoW AI's message strip would cover the grid. Each
+square is 4 pixels a side (`BLOCK_SIZE` in `gcdeath.lua`). Square N's
+top-left pixel, counted from the game's top-left, 0-based:
 
 ```
-x = 6 + N
-y = screen height - 12
+x = 6 + 4 * N
+y = game height - 12
 ```
 
 Square 0 is always magenta, 255 0 255: it is the anchor a reader finds the
-rest from. If the reader doesn't see this color at square 0, the grid is
-covered, off screen, or the colors are being altered: ignore the rest until it
-shows up.
+rest from. A second magenta square, square 160 (`FAR_ANCHOR`), sits on the
+same row 640 pixels to the right, past the end of the squares, and nothing is
+drawn between square 63 and it. If the reader doesn't see this color at both,
+the grid is covered, off screen, or the colors are being altered: ignore the
+rest until it shows up.
+
+### Reading on a stretched picture
+
+When the game draws fewer pixels than the screen has, such as 1920 x 1080 on
+a 2560 x 1440 screen, the screen stretches each game pixel over 1.333 screen
+pixels and blends every edge with its neighbour. A square's edges then read
+as mixed colours, but its middle keeps its own. So a reader:
+
+1. Finds the first pixel that reads pure magenta (each channel within 10%)
+   near the bottom-left corner: square 0.
+2. Finds the next pure magenta pixel on that screen row, at least 576 screen
+   pixels to its right: square 160. 576 is past where square 63 can end at
+   a stretch of 2.25.
+3. Takes the stretch as the distance between the two divided by 640, and
+   square 0's top-left corner as about 0.6 game pixels before the first
+   magenta pixel, across and up.
+4. Reads square N at the middle of its square:
+   `x = corner x + (4 * N + 2) * stretch`, `y = corner y + 2 * stretch`.
+
+With no stretch, the stretch reads 1 and every square is read at its own
+middle pixel.
 
 Every other square is only ever black or white per channel, so each channel
 stores one yes or no, and full-on and full-off read true under any gamma,
@@ -64,7 +90,7 @@ not listed below reads 0.
 |---|---|
 | 0 | Anchor, 255 0 255 |
 | 6 | White while a text box has keyboard focus (`GetCurrentKeyBoardFocus`): you are typing in chat or another edit box. Black otherwise |
-| 7 | Version, currently 4 |
+| 7 | Version, currently 6 |
 | 8-9 | Your class ID, 6 bits |
 | 10 | Red: in a party or raid. Blue: you have a target |
 | 11 | Red: target is dead. Green: target can be attacked. Blue: target is casting or channelling |
@@ -117,7 +143,7 @@ from a real 0.
 
 ### Square 7: version
 
-The version of this layout, now 4. It is never 0, so an all-black screen is
+The version of this layout, now 6. It is never 0, so an all-black screen is
 not a valid grid: treat the grid as absent unless the version is the one you
 know. The version is one 3-bit square, so it counts 1 to 7 and then starts
 again at 1: never bump it to 8, which reads as 0. An older addon leaves newer
@@ -232,7 +258,9 @@ near-black for a reader to recognize (OCR).
 The panel is a flat frame sitting on the grid's top row, flush with its
 left edge, 276 x 94 pixels: a 1 pixel grey hairline round a near-black body
 (#101214). Inside it is the text, 266 x 84 pixels, 5 pixels in from each
-edge: its top-left pixel is 89 pixels above square 0 and 5 to its right.
+edge: its top-left pixel is 89 pixels above square 0's top edge and 5 to the
+right of its left edge. On a stretched picture each of these lengths is
+multiplied by the stretch.
 Nothing but glyphs sits behind the text, so the OCR sees white on one flat
 colour. It has seven rows of 12 pixels, in Roboto Condensed at 10 pixels, a
 narrow face the addon carries (SIL OFL, its licence beside it), so the panel
@@ -297,7 +325,8 @@ with no fixed vocabulary to check against.
 ## Keeping the anchor exact
 
 The bit squares read true under any color setting, but a reader finds the
-grid by the anchor's exact magenta. If square 0 doesn't read 255 0 255:
+grid by the anchors' exact magenta. If squares 0 and 160 don't read 255 0 255
+at their middles:
 
 - Leave the in-game gamma, brightness and contrast at their defaults.
 - Turn off Windows HDR and night light for the game's monitor.
