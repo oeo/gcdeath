@@ -240,35 +240,26 @@ local cfg = rb.ui.schema({
     tooltip = "The key your /clearfocus macro is bound to in WoW. Pick one with nothing else on it.",
     show_if = "focus_clear",
   }),
-  priority_enabled = rb.ui.toggle(false, {
+  priority_key = rb.ui.keybind("4", {
     tab = "Combat",
     group = "Priority key",
     label = "Priority key",
-    tooltip = "One key casts at your mouseover, or your target, the first of Priority spells that fits it and is not on it; else the first about to run out; else, with everything up, the one that runs out soonest (usually a DoT, as a curse lasts far longer). Which spells fit an enemy is your class's (lib/classes.luau): for a Warlock, Weakness on Warrior and Hunter players, Elements on Rogues, pets and NPCs, Tongues on the other players, Corruption and Bane of Agony on anyone, with Bane of Agony first at Rogue, Druid and Mage players. Nothing at a totem. WoW Forever hides debuffs from addons in combat, so a spell counts as on an enemy from your cast of it, whichever key cast it, for its duration; dispels and other players' spells are not seen. Set Priority spells to your WoW key for each spell first. Needs the gcdeath addon.",
-  }),
-  priority_key = rb.ui.keybind("F8", {
-    tab = "Combat",
-    group = "Priority key",
-    label = "Priority key",
-    tooltip = "The key you press; held, it repeats like a Turbo key. It can be one of your Turbo keys: it stops being one, or, set to one device only, stops being one on that device alone. Restart the script after changing it.",
-    show_if = "priority_enabled",
+    tooltip = "One key casts at your mouseover, or your target, the first of Priority spells that fits it and is not on it; else the first about to run out; else, with everything up, the one that runs out soonest (usually a DoT, as a curse lasts far longer). Which spells fit an enemy is your class's (lib/classes.luau): for a Warlock, Weakness on Warrior and Hunter players, Elements on Rogues, pets and NPCs, Tongues on the other players, Corruption and Bane of Agony on anyone, with Bane of Agony first at Rogue, Druid and Mage players. Nothing at a totem. WoW Forever hides debuffs from addons in combat, so a spell counts as on an enemy from your cast of it, whichever key cast it, for its duration; dispels and other players' spells are not seen. Set Priority spells to your WoW key for each spell first. Held, the key repeats like a Turbo key. It can be one of your Turbo keys: it stops being one, or, set to one device only, stops being one on that device alone. Clear the key to turn the Priority key off. Restart the script after changing it. Needs the gcdeath addon.",
   }),
   priority_pass = rb.ui.toggle(true, {
     tab = "Combat",
     group = "Priority key",
     label = "Let the key through to WoW",
     tooltip = "When there is no living enemy to cast at, WoW gets the Priority key itself, so whatever WoW has on it still happens: on every repeat when the key is in your Turbo keys, else once per press. Never alongside a priority spell, which it would race for the global cooldown. Off: WoW never sees the key.",
-    show_if = "priority_enabled",
   }),
   priority_debug = rb.ui.toggle(false, {
     tab = "Combat",
     group = "Priority key",
     label = "Debug log",
     tooltip = "Writes a line to Rebind's log for every press (the enemy read, the spell chosen, the key pressed) and for every cast of yours recorded on an enemy.",
-    show_if = "priority_enabled",
   }),
   priority_spells = rb.ui.list(
-    { "Kp3=Curse of Weakness", "Kp2=Curse of the Elements", "Kp1=Curse of Tongues", "Kp4=Corruption", "Kp5=Bane of Agony" },
+    { "9=Curse of Weakness", "4=Curse of the Elements", "6=Curse of Tongues", "2=Corruption", "3=Bane of Agony" },
     {
       tab = "Combat",
       group = "Priority key",
@@ -276,10 +267,9 @@ local cfg = rb.ui.schema({
       tooltip = "One WoW key=spell per entry, most important first: the key your macro for the spell is on in WoW, and the spell as lib/classes.luau names it. Of your class's curses only the first that fits the enemy is cast, so list a curse for any player, such as Curse of Tongues, after the class-specific ones. An entry that is not key=spell is skipped (see Logs); a spell your class does not have is left out. Restart the script after changing this list.",
       placeholder = "9=Curse of Weakness",
       max_length = 60,
-      show_if = "priority_enabled",
     }
   ),
-  interrupt_enabled = rb.ui.toggle(false, {
+  interrupt_enabled = rb.ui.toggle(true, {
     tab = "Combat",
     group = "Interrupt",
     label = "Interrupt",
@@ -338,7 +328,7 @@ local cfg = rb.ui.schema({
     max_length = 24,
     show_if = "cast_guard_enabled",
   }),
-  totem_enabled = rb.ui.toggle(false, {
+  totem_enabled = rb.ui.toggle(true, {
     tab = "Combat",
     group = "Totem attack",
     label = "Totem attack",
@@ -492,13 +482,13 @@ end
 -- ("R", not "r"); bound and pressed by the name as typed, as only that is
 -- known to reach the game.
 --
--- With the Priority key on, its key is the Priority key's alone: two binds on
+-- With a Priority key set, its key is the Priority key's alone: two binds on
 -- one press would race. A Priority key on every device is left off the list;
 -- one set to a single device ("4@<device id>") stays a Turbo key for every
 -- other device, and turbo() leaves that device's presses to the Priority key.
 -- priority_turbo says the key is on the list, so the Priority key sends it on
 -- every tap when it lets the key through, as Turbo would have.
-local priority_key = if cfg.priority_enabled then bare(cfg.priority_key):lower() else nil
+local priority_key = if cfg.priority_key ~= "" then bare(cfg.priority_key):lower() else nil
 local priority_device = priority_key and cfg.priority_key:match("@(.+)$")
 
 -- The modifiers a key setting itself holds, by rb.input.modifiers() name:
@@ -1371,18 +1361,6 @@ local function menu_build()
       ),
       keep = true,
     },
-    -- after the rows number keys pick, so rows 1 to 9 stay where they were
-    {
-      label = "Priority key",
-      hint = on_off(cfg.priority_enabled),
-      action = menu_toggle(
-        "priority_enabled",
-        "Priority key",
-        "Restart the script to bind " .. pretty(cfg.priority_key),
-        "Restart the script to give " .. pretty(cfg.priority_key) .. " back"
-      ),
-      keep = true,
-    },
     {
       label = "Pause while typing",
       hint = on_off(cfg.chat_detect),
@@ -1688,71 +1666,70 @@ local priority_task = nil
 -- on that, not on polling the key, so not a tap goes out after release
 local priority_released_at = nil
 
-rb.bind(cfg.priority_key, function()
-  if extra_modifier(priority_mods) then
-    turbo_press(bare(cfg.priority_key), priority_gap)
-    return
-  end
-  priority_released_at = nil
-  if priority_task and priority_task:is_running() then
-    return
-  end
-  local key = bare(cfg.priority_key)
-  priority_task = rb.run(function()
-    local started, taps = rb.system.time(), 0
-    priority_log("key down")
-    -- Taps keep Turbo's beat: each is due a fixed time after the last was
-    -- due, so the reads and the held press come out of the wait rather than
-    -- adding to it, and the key repeats as fast as a Turbo key.
-    local due = started
-    local first = true
-    local met_enemy = false
-    repeat
-      if not (chat.sending() or typing()) then
-        met_enemy = priority_tap() or met_enemy
-        if not met_enemy and cfg.priority_pass and (first or priority_turbo) then
-          -- held for Turbo's press length, as a Turbo tap is: WoW shows a
-          -- button pressed only while its key is down, so an instant press
-          -- works but never lights the button
-          local tap = mana_key(key)
-          rb.hid.down(tap)
-          rb.sleep(cfg.hold)
-          rb.hid.up(tap)
-          priority_log("let through: " .. tap)
-        end
-      end
-      taps += 1
-      -- a tap that ran past its slot (an OCR read) does not leave the next
-      -- ones bunched up to catch up: the beat restarts from now
-      due = math.max(due, rb.system.time() - (cfg.hold + cfg.gap))
-        + (if first then cfg.start_delay else cfg.hold + cfg.gap)
-      first = false
-      rb.sleep(math.max(1, due - rb.system.time()))
-    -- the key's own state backs the release up, so a missed release cannot
-    -- leave the loop running
-    until priority_released_at or not cfg.enabled or not rb.input.is_down(key)
-    priority_log(("key up after %d taps, %d ms; stopped %d ms after release"):format(
-      taps, rb.system.time() - started, rb.system.time() - (priority_released_at or rb.system.time())))
-  end)
-end, {
-  -- With a modifier the setting does not name, the press is a Turbo key's
-  -- when the key is on the Turbo list, and else goes to WoW untouched.
-  when = function()
-    if not cfg.priority_enabled then
-      return false
-    end
+if priority_key then
+  rb.bind(cfg.priority_key, function()
     if extra_modifier(priority_mods) then
-      return priority_turbo and not overlay.menu_open() and (chat.sending() or turbo_active())
+      turbo_press(bare(cfg.priority_key), priority_gap)
+      return
     end
-    -- Typing, the key types; with the menu open, it picks a row, as for every
-    -- other key that can be a letter or a digit. A chat line of the script's
-    -- own on its way takes the key without a tap: the loop checks for it.
-    return not (typing() or overlay.menu_open() or rotation.recording())
-  end,
-  release = function()
-    priority_released_at = rb.system.time()
-  end,
-})
+    priority_released_at = nil
+    if priority_task and priority_task:is_running() then
+      return
+    end
+    local key = bare(cfg.priority_key)
+    priority_task = rb.run(function()
+      local started, taps = rb.system.time(), 0
+      priority_log("key down")
+      -- Taps keep Turbo's beat: each is due a fixed time after the last was
+      -- due, so the reads and the held press come out of the wait rather than
+      -- adding to it, and the key repeats as fast as a Turbo key.
+      local due = started
+      local first = true
+      local met_enemy = false
+      repeat
+        if not (chat.sending() or typing()) then
+          met_enemy = priority_tap() or met_enemy
+          if not met_enemy and cfg.priority_pass and (first or priority_turbo) then
+            -- held for Turbo's press length, as a Turbo tap is: WoW shows a
+            -- button pressed only while its key is down, so an instant press
+            -- works but never lights the button
+            local tap = mana_key(key)
+            rb.hid.down(tap)
+            rb.sleep(cfg.hold)
+            rb.hid.up(tap)
+            priority_log("let through: " .. tap)
+          end
+        end
+        taps += 1
+        -- a tap that ran past its slot (an OCR read) does not leave the next
+        -- ones bunched up to catch up: the beat restarts from now
+        due = math.max(due, rb.system.time() - (cfg.hold + cfg.gap))
+          + (if first then cfg.start_delay else cfg.hold + cfg.gap)
+        first = false
+        rb.sleep(math.max(1, due - rb.system.time()))
+      -- the key's own state backs the release up, so a missed release cannot
+      -- leave the loop running
+      until priority_released_at or not cfg.enabled or not rb.input.is_down(key)
+      priority_log(("key up after %d taps, %d ms; stopped %d ms after release"):format(
+        taps, rb.system.time() - started, rb.system.time() - (priority_released_at or rb.system.time())))
+    end)
+  end, {
+    -- With a modifier the setting does not name, the press is a Turbo key's
+    -- when the key is on the Turbo list, and else goes to WoW untouched.
+    when = function()
+      if extra_modifier(priority_mods) then
+        return priority_turbo and not overlay.menu_open() and (chat.sending() or turbo_active())
+      end
+      -- Typing, the key types; with the menu open, it picks a row, as for every
+      -- other key that can be a letter or a digit. A chat line of the script's
+      -- own on its way takes the key without a tap: the loop checks for it.
+      return not (typing() or overlay.menu_open() or rotation.recording())
+    end,
+    release = function()
+      priority_released_at = rb.system.time()
+    end,
+  })
+end
 
 -- The first of your class's gates (lib/classes.luau) whose spell is known
 -- now, as a Warlock's Spell Lock is while the Felhunter is out, or nil: one
@@ -2067,7 +2044,7 @@ rb.run(function()
       if next(mana_fallbacks) then
         no_mana = grid.no_mana() or {}
       end
-      if cfg.priority_enabled then
+      if priority_key then
         confirm_casts()
         forget_dead_target()
       end

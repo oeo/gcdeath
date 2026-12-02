@@ -55,7 +55,6 @@ local function rows(record_hint, commands_hint, addon_hint)
     { label = "Mana guard", hint = "ON" },
     { label = "Cast guard", hint = "ON" },
     { label = "Totem attack", hint = "ON" },
-    { label = "Priority key", hint = "ON" },
     { label = "Pause while typing", hint = "ON" },
     { label = "Leave group", hint = "says goodbye · F7" },
     { label = "Anti-AFK", hint = "OFF" },
@@ -70,7 +69,7 @@ rb.overlay.clear()
 if LISTING_PASS == 2 then
   LISTING_WIDGETS = {
     toast({ { "✓ ", "positive", true }, { "Type /reload in WoW to load it", "text" } }, "gcdeath addon installed", nil, 10),
-    menu(rows("into slot 1 · empty", "none set", "missing · install"), "v2.0.0 · Slot 1 of 4 · gcdeath missing", 620, 16),
+    menu(rows("into slot 1 · empty", "none set", "missing · install"), "v2.0.0 · Slot 1 of 4 · gcdeath missing", 620, 15),
   }
   return "shown " .. #LISTING_WIDGETS
 end

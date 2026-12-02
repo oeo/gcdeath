@@ -75,13 +75,13 @@ there to try.
   lacks the mana, such as 1 casting Life Tap when Shadow Bolt cannot go.
 - **Priority key**: one key casts the first spell of your priority list that
   your mouseover or target needs, such as a Warlock's right curse,
-  Corruption and Bane of Agony. Off until you turn it on.
+  Corruption and Bane of Agony. On `4`; clear the key to turn it off.
 - **Interrupt**: your interrupt keys go to WoW only when the unit is worth
   interrupting. A Warlock's Spell Lock goes never at a Warrior, Hunter or
   Rogue player, or a bait cast; at a Paladin, Priest, Druid or Shaman player
   any time; at anyone else while casting something that can be interrupted;
   never while the Felhunter is out of range. With a Succubus out the same keys
-  Seduce, and go only at a Humanoid in her range. Off until you turn it on.
+  Seduce, and go only at a Humanoid in her range.
 - **Mana guard**: a guarded key, such as Life Tap on **Left Shift+2**, goes
   to WoW only at or below its mana limit (70%), so you never tap health away
   for mana you do not need.
@@ -90,7 +90,7 @@ there to try.
   **E**) do nothing, so a second press cannot `/stopcasting` the cast already
   under way.
 - **Totem attack**: your pet-attack key sends the pet at a Tremor Totem under
-  the mouse, else at a totem you have targeted. Off until you turn it on.
+  the mouse, else at a totem you have targeted.
 - **Leave group**: press **F7** twice to say goodbye in party chat and leave
   the group.
 - **Quick commands**: your own keys that each send one chat line, such as
@@ -141,7 +141,7 @@ commands).
 Each row shows its state: **Turbo**, **Record rotation**, **Next slot**
 (stops a playing rotation), **Target health**, **Execute alert** (steps
 through the thresholds), **Interrupt**, **Mana guard**, **Cast guard**,
-**Totem attack**, **Priority key**, **Pause while typing**, **Leave group**, **Anti-AFK**,
+**Totem attack**, **Pause while typing**, **Leave group**, **Anti-AFK**,
 **Windows key guard**, **Quick commands** (lists your keys) and **gcdeath
 addon** (installs it). Switching a row keeps the menu open on that row.
 Number keys pick rows 1 to 9; use the arrows for the rest. **Leave group**
@@ -228,9 +228,10 @@ typing**, **Windows key guard** and the strip's settings:
   buttons, on the bar page shown. It works for Turbo keys, the spell keys the
   Priority key presses, and any other key listed. Mana is read four times a
   second, so the switch can trail by up to a quarter of a second.
-- **Priority key**: the **Priority key** (`F8`) casts at a living enemy
+- **Priority key**: the **Priority key** (`4`) casts at a living enemy
   under the mouse, else your enemy target. Held with Turbo on, it repeats
-  like a Turbo key and picks again on every press. **Priority spells** lists
+  like a Turbo key and picks again on every press. Clear the key to turn
+  it off; the key then reaches WoW as it is. **Priority spells** lists
   `WoW key=spell` entries, most important first, such as `9=Curse of
   Weakness`: the key your macro for that spell is on in WoW, and the spell as
   `lib/classes.luau` names it for your class. Of the spells that fit the
@@ -278,8 +279,8 @@ typing**, **Windows key guard** and the strip's settings:
   sees the key. **Debug log** writes each press (the enemy read, the spell
   chosen, the key pressed) and each recorded cast to Rebind's log. Restart
   the script after changing the key or the list.
-- **Interrupt**: a gate on your own two interrupt keys, as the old WeakAuras
-  helper was. **Interrupt at focus key** (`C`) is your macro that interrupts
+- **Interrupt** (on): a gate on your own two interrupt keys, as the old
+  WeakAuras helper was. **Interrupt at focus key** (`C`) is your macro that interrupts
   your focus; **Interrupt at mouseover or target key** (`D`) is your macro
   that interrupts the enemy under the mouse, else your target. The macros
   stay yours: on every press gcdeath reads the unit afresh and either
@@ -377,8 +378,8 @@ typing**, **Windows key guard** and the strip's settings:
   swallowed and the strip shows **NO** with the key and **casting**; at any
   other time they reach WoW untouched. Plain `1`, `2` and `3` stay Turbo
   keys. Restart the script after changing the list.
-- **Totem attack**: the old wow.ahk's totem rules on your own pet-attack key
-  (**Pet attack key**, the mouse wheel up by default). While a **Tremor
+- **Totem attack** (on): the old wow.ahk's totem rules on your own pet-attack
+  key (**Pet attack key**, the mouse wheel up by default). While a **Tremor
   Totem** is under the mouse, the key presses **WoW key: pet attack at
   mouseover** instead; else, while your target is any totem, **WoW key: pet
   attack at target**. Tremor comes first because it breaks your Fear. At any
@@ -429,7 +430,8 @@ so a class without one leaves it standing aside too.
 
 ### ░ warlock
 
-The class this was built on, and every value above is its own:
+The class this was built on: every value above is its own, and these are
+the defaults:
 
 - **Priority spells**: `9=Curse of Weakness`, `4=Curse of the Elements`,
   `6=Curse of Tongues`, `2=Corruption`, `3=Bane of Agony`, with the
