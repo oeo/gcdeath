@@ -1,5 +1,5 @@
 -- lib/overlay.luau
--- What GCD Goblin shows over the game, all of it Rebind's own overlay
+-- What gcdeath shows over the game, all of it Rebind's own overlay
 -- widgets: one status strip, one notice at a time and a keyboard menu. A new
 -- feature needs no art, only its text.
 --
@@ -9,15 +9,15 @@
 -- bottom-anchored column grows upward from the bottom edge instead of down
 -- from the top, which is what puts the strip lowest and the menu above it.
 --
--- The PixelState grid and its text panel live in the game's bottom-left
--- corner, their top 106 pixels up (addon/PixelState/README.md). The addon
+-- The gcdeath grid and its text panel live in the game's bottom-left
+-- corner, their top 106 pixels up (addon/gcdeath/README.md). The addon
 -- draws them in physical pixels at any resolution or UI scale, so "Bottom
 -- left" starts the column PANEL_CLEARANCE up, clear of both. Nothing here may
 -- cover them: the script reads them.
 
 local overlay = {}
 
--- Flat greys matching the PixelState panel, square and shadowless, with one
+-- Flat greys matching the gcdeath panel, square and shadowless, with one
 -- saturated colour per state.
 local CLINICAL = table.clone(rb.overlay.themes.rebind)
 CLINICAL.surface = "#101214"
@@ -61,21 +61,15 @@ local GAP = 8
 -- there the notice and the menu stack upward above the strip, since nothing
 -- fits below it. (Measured: offset_y 0 on a bottom anchor puts a widget's
 -- bottom flush with the work area, 200 puts it 200px up.)
---
--- The bare names map the choice saved before the corners existed, so an old
--- profile keeps its place; main.luau rewrites such a value once.
 local PLACES = {
   ["Top left"] = { anchor = "top-left", offset_y = 0 },
   ["Top left, lower"] = { anchor = "top-left", offset_y = 96 },
   ["Top right"] = { anchor = "top-right", offset_y = 0 },
   ["Bottom left"] = { anchor = "bottom-left", offset_y = PANEL_CLEARANCE },
   ["Bottom right"] = { anchor = "bottom-right", offset_y = 0 },
-  Top = { anchor = "top-left", offset_y = 0 },
-  ["Top, lower"] = { anchor = "top-left", offset_y = 96 },
-  Bottom = { anchor = "bottom-left", offset_y = PANEL_CLEARANCE },
 }
 -- Every overlay is capturable, so screenshots and recordings show them as the
--- player sees them. None covers the PixelState grid or the panel's text rows,
+-- player sees them. None covers the gcdeath grid or the panel's text rows,
 -- which the script reads from the screen.
 
 -- what overlay.style() last chose
@@ -172,7 +166,7 @@ local menu = nil
 local function open_menu(build, index)
   local items, subtitle = build()
   menu = rb.overlay.menu(items, {
-    title = "GCD Goblin",
+    title = "gcdeath",
     subtitle = subtitle,
     theme = theme,
     anchor = place.anchor, -- in the column, under the notice's band

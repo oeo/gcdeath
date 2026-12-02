@@ -1,4 +1,4 @@
-"""Original background music for the GCD Goblin trailer, synthesised from
+"""Original background music for the gcdeath trailer, synthesised from
 scratch (no samples, no borrowed melodies), in several styles:
 
     lofi       84 bpm: electric-piano chords, round bass, soft kick and brush

@@ -1,20 +1,20 @@
 [package]
-name = "gcd-goblin"
-version = "1.10.0"
+name = "gcdeath"
+version = "2.0.0"
 min_sdk = "3.22.5"
 
 [runtime]
-# Active only while a WoW process is focused. Covers Wow.exe, WowClassic.exe
-# and Wow-64.exe without needing one entry per install.
+# Active only while a WoW process is focused, whatever the install names its
+# executable.
 process = ["wow"]
 permissions = ["screen", "exec", "clipboard:read", "clipboard:write"]
-permission_reasons = ["screen: Reads the PixelState addon's pixels in the corner of the game: whether chat has keyboard focus, the group and the target", "exec: Runs addon/install.ps1 from the menu to copy the bundled PixelState addon into the game's AddOns folder", "clipboard:read: Reads a chat line back before sending it, by copying it from the chat box", "clipboard:write: Empties the clipboard before that copy and puts your text back after"]
+permission_reasons = ["screen: Reads the gcdeath addon's pixels and text panel in the corner of the game: whether chat has keyboard focus, your class, mana and casts, the group, and your target, focus and mouseover", "exec: Runs addon/install.ps1 from the menu to copy the bundled gcdeath addon into the game's AddOns folder", "clipboard:read: Reads a chat line back before sending it, by copying it from the chat box", "clipboard:write: Empties the clipboard before that copy and puts your text back after"]
 
 [marketplace]
-title = "GCD Goblin for WoW Forever"
-summary = "World of Warcraft turbo keypress for Rebind: hold a key to repeat it, replay recorded rotations, one-key chat commands and anti-AFK."
+title = "gcdeath"
+summary = "WoW Forever helper for Rebind: turbo keypress, recorded rotations, a priority key, interrupt gates, guards, chat commands and anti-AFK."
 category = "gaming"
-tags = ["wow", "wow-classic", "wow-forever", "key-spam", "auto-repeat", "rotation", "chat-commands", "anti-afk"]
+tags = ["wow", "wow-forever", "key-spam", "auto-repeat", "rotation", "chat-commands", "anti-afk"]
 icon = "assets/listing/icon.png"
 media = [
   "assets/listing/cover.png",
@@ -27,3 +27,5 @@ media = [
 ]
 # free listings are open source: the whole package ships as it is
 drm = false
+# for the player's own use: never listed in the marketplace's browse
+private = true

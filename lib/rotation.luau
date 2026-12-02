@@ -14,11 +14,6 @@ local function path(slot)
   return ("@data/rotation-%d.json"):format(slot)
 end
 
--- 1.0 kept a single rotation; it becomes slot 1.
-if rb.file.exists("@data/rotation.json") and not rb.file.exists(path(1)) then
-  rb.file.move("@data/rotation.json", path(1))
-end
-
 local slot = nil
 -- the selected slot's macro actions: { action = "down" | "up", code, delay },
 -- delay in ms before it; empty when nothing is recorded there

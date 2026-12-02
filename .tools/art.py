@@ -1,4 +1,4 @@
-"""Drawing helpers for GCD Goblin's marketplace media (make_listing.py): the
+"""Drawing helpers for gcdeath's marketplace media (make_listing.py): the
 gold-on-black look, its lettering, the framed box and the goblin mascot. All
 original: no game files, no product logos.
 

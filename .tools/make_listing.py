@@ -1,4 +1,4 @@
-"""Builds the marketplace media for GCD Goblin into assets/listing/ from a
+"""Builds the marketplace media for gcdeath into assets/listing/ from a
 screen recording of the game with the overlay in use:
 
     python .tools/make_listing.py <recording.mp4>
@@ -11,7 +11,7 @@ The marketplace shows images in a 16:9 frame, cropping 40 px off the top and
 bottom of a 1280x800 image, so everything that matters sits in the middle
 1280x720 (SAFE_H).
 
-The recording is footage of the game played with GCD Goblin, at any size
+The recording is footage of the game played with gcdeath, at any size
 from 1920x1080 up (the videos are 1080p); record it with the game's names and
 chat hidden. The moments used are listed below as times and places in that
 recording, so a new recording needs new numbers.
@@ -145,7 +145,7 @@ def hero_goblin(cell: float) -> Image.Image:
 
 
 def logo(image: Image.Image, x: float, y: float, size: float, anchor: str = "mm") -> None:
-    art.text(image, (art.s(x), art.s(y)), "GCD GOBLIN", art.font(art.LOGO, size), anchor=anchor,
+    art.text(image, (art.s(x), art.s(y)), "GCDEATH", art.font(art.LOGO, size), anchor=anchor,
              glow=(200, 80, 60), bars=size / 14, outline=1.6)
 
 
@@ -175,7 +175,7 @@ def card(lines: list) -> Image.Image:
     """An opening or closing card: the goblin, the logo, and lines of
     (words, colour, size), the first one glowing."""
     # nfo_box draws at art.py's SCALE already
-    image = art.nfo_box(FRAME_W - 2 * art.MARGIN, FRAME_H - 2 * art.MARGIN, "gcd goblin")
+    image = art.nfo_box(FRAME_W - 2 * art.MARGIN, FRAME_H - 2 * art.MARGIN, "gcdeath")
     goblin = hero_goblin(9)
     image.alpha_composite(goblin, (art.s(FRAME_W / 2) - goblin.width // 2, art.s(140)))
     logo(image, FRAME_W / 2, 630, 150)
