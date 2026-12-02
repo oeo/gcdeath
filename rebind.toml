@@ -22,6 +22,7 @@ media = [
   "assets/listing/guide.mp4",
   "assets/listing/shot-menu.png",
   "assets/listing/shot-turbo.png",
+  "assets/listing/shot-interrupt.png",
   "assets/listing/shot-record.png",
   "assets/listing/shot-play.png",
 ]
