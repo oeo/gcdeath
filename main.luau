@@ -66,6 +66,16 @@ local cfg = rb.ui.schema({
     label = "Selected rotation",
     tooltip = "What the selected slot holds. Record into it from the in-game menu.",
   }),
+  grid_margin = rb.ui.slider(0, {
+    tab = "General",
+    group = "Status",
+    label = "Grid margin",
+    tooltip = "How far the gcdeath addon's grid and text panel sit in from the bottom-left corner of the screen, in the game's pixels. 0 puts them right in the corner. Raise it if something covers that corner or the edge of your monitor cuts it off. A change is sent to the addon as /gcdeath margin N in WoW chat, once, while WoW is in front, and the addon keeps it.",
+    min = 0,
+    max = grid.MAX_MARGIN,
+    step = 1,
+    suffix = "px",
+  }),
   menu_key = rb.ui.keybind("F10", {
     tab = "General",
     group = "Menu",
@@ -1980,6 +1990,14 @@ end, {
 -- presses waits behind more than one read.
 local chat_turn = false
 
+-- The Grid margin the addon was last sent (/gcdeath margin N), kept across
+-- restarts: the addon saves it too, and starts at 0.
+local MARGIN_PATH = "@data/grid-margin.json"
+local margin_sent = if rb.file.exists(MARGIN_PATH) then rb.file.read_json(MARGIN_PATH).margin else 0
+-- a value whose line did not go out, tried again only after a restart, so a
+-- chat box that will not open is not pressed for four times a second
+local margin_failed = nil
+
 local function tick()
   if cfg.afk_enabled and not (afk_task and afk_task:is_running())
     and rb.system.time() - last_activity_at >= cfg.afk_interval_s * 1000 then
@@ -1997,9 +2015,23 @@ local function tick()
   if not (rotation.recording() or playing) then
     rotation.select(cfg.rotation_slot)
   end
-  overlay.style(cfg.hud_theme, cfg.hud_position)
+  overlay.style(cfg.hud_theme, cfg.hud_position, grid.panel_top())
   show_options_status()
   show_status()
+  -- a changed Grid margin goes to the addon once the grid is read and the
+  -- chat box is free; the grid then moves, so it is searched for again
+  if cfg.grid_margin ~= margin_sent and cfg.grid_margin ~= margin_failed
+    and game and chat_open == false and may_send() and not playing then
+    local problem = send_lines({ "/gcdeath margin " .. cfg.grid_margin })
+    if problem then
+      margin_failed = cfg.grid_margin
+      rb.log.warn("grid margin not sent: " .. problem)
+    else
+      margin_sent = cfg.grid_margin
+      rb.file.write_json(MARGIN_PATH, { margin = margin_sent })
+      grid.lose()
+    end
+  end
 end
 
 -- The first time the game is focused, also say what to do first.

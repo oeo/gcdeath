@@ -23,17 +23,19 @@ Lengths here are in game pixels: the pixels the game draws, which are
 screen pixels unless the game draws at a lower resolution than the screen
 and stretches its picture to fill it.
 
-The squares sit at the top of a frame 256 pixels wide and 6 tall in the
-bottom-left corner of the screen, 6 pixels in from the left and bottom edges
-(`MARGIN`), so neither it nor the panel on it touches an edge. The pixels
-under the squares are left empty. The top-left corner is left free because
-other addons draw there: WoW AI's message strip would cover the grid. Each
-square is 4 pixels a side (`BLOCK_SIZE` in `gcdeath.lua`). Square N's
-top-left pixel, counted from the game's top-left, 0-based:
+The squares sit in a row in the bottom-left corner of the screen, with the
+text panel standing on them, flush with square 0's left edge. They sit right
+in the corner unless a margin is set: `/gcdeath margin N` moves both N pixels
+in from the left and bottom edges, and the addon saves it (`gcdeathMargin`).
+gcdeath sends that command when its **Grid margin** option changes. The
+top-left corner is left free because other addons draw there: WoW AI's
+message strip would cover the grid. Each square is 4 pixels a side
+(`BLOCK_SIZE` in `gcdeath.lua`). With a margin of M, square N's top-left
+pixel, counted from the game's top-left, 0-based:
 
 ```
-x = 6 + 4 * N
-y = game height - 12
+x = M + 4 * N
+y = game height - M - 4
 ```
 
 Square 0 is always magenta, 255 0 255: it is the anchor a reader finds the
@@ -255,10 +257,9 @@ count or encode a withheld value, so it cannot become bits. A text box can
 still display it, so the panel draws these values as white text on a flat
 near-black for a reader to recognize (OCR).
 
-The panel is a flat frame sitting on the grid's top row, flush with its
-left edge, 276 x 94 pixels: a 1 pixel grey hairline round a near-black body
-(#101214). Inside it is the text, 266 x 84 pixels, 5 pixels in from each
-edge: its top-left pixel is 89 pixels above square 0's top edge and 5 to the
+The panel is one flat near-black block (#101214) standing on the squares,
+flush with square 0's left edge, 276 x 94 pixels, with no border. Inside it
+is the text, 266 x 84 pixels, 5 pixels in from each edge: its top-left pixel is 89 pixels above square 0's top edge and 5 to the
 right of its left edge. On a stretched picture each of these lengths is
 multiplied by the stretch.
 Nothing but glyphs sits behind the text, so the OCR sees white on one flat

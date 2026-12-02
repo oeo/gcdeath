@@ -10,10 +10,10 @@
 -- from the top, which is what puts the strip lowest and the menu above it.
 --
 -- The gcdeath grid and its text panel live in the game's bottom-left
--- corner, their top 106 pixels up (addon/gcdeath/README.md). The addon
--- draws them in physical pixels at any resolution or UI scale, so "Bottom
--- left" starts the column PANEL_CLEARANCE up, clear of both. Nothing here may
--- cover them: the script reads them.
+-- corner (addon/gcdeath/README.md), as high as the addon's margin and the
+-- game's stretch make them, so "Bottom left" starts the column GAP above the
+-- panel's top as the script last found it, or PANEL_CLEARANCE up before
+-- then. Nothing here may cover them: the script reads them.
 
 local overlay = {}
 
@@ -65,7 +65,7 @@ local PLACES = {
   ["Top left"] = { anchor = "top-left", offset_y = 0 },
   ["Top left, lower"] = { anchor = "top-left", offset_y = 96 },
   ["Top right"] = { anchor = "top-right", offset_y = 0 },
-  ["Bottom left"] = { anchor = "bottom-left", offset_y = PANEL_CLEARANCE },
+  ["Bottom left"] = { anchor = "bottom-left", offset_y = PANEL_CLEARANCE, above_panel = true },
   ["Bottom right"] = { anchor = "bottom-right", offset_y = 0 },
 }
 -- Every overlay is capturable, so screenshots and recordings show them as the
@@ -73,7 +73,7 @@ local PLACES = {
 -- which the script reads from the screen.
 
 -- what overlay.style() last chose
-local theme_name, place_name = nil, nil
+local theme_name, place_name, panel_at = nil, nil, nil
 local theme, place = nil, nil
 
 -- The status strip: one line, a string or a list of spans ({ text, colour
@@ -89,16 +89,20 @@ local function remove_strip()
 end
 
 -- Sets the colours and the place of everything shown from now on, by their
--- names in Options. status.set takes text only, so a change removes the strip
--- and the next overlay.status() builds it anew; a notice or menu already open
+-- names in Options, and with panel_top (grid.panel_top()) where the gcdeath
+-- panel ends. status.set takes text only, so a change removes the strip and
+-- the next overlay.status() builds it anew; a notice or menu already open
 -- keeps its old look.
-function overlay.style(new_theme, new_place)
-  if new_theme == theme_name and new_place == place_name then
+function overlay.style(new_theme, new_place, panel_top)
+  if new_theme == theme_name and new_place == place_name and panel_top == panel_at then
     return
   end
-  theme_name, place_name = new_theme, new_place
+  theme_name, place_name, panel_at = new_theme, new_place, panel_top
   theme = THEMES[new_theme]
   place = PLACES[new_place]
+  if place.above_panel and panel_top then
+    place = { anchor = place.anchor, offset_y = panel_top + GAP }
+  end
   remove_strip()
 end
 

@@ -16,19 +16,25 @@
 -- so no key waits behind more than one read. Squares read a few milliseconds
 -- apart can come from two updates of the addon, which the next read puts right.
 
-local grid = {}
+-- The largest margin the addon may be set to keep from the screen's edges
+-- (/gcdeath margin N), in game pixels: the Grid margin option's limit.
+local grid = { MAX_MARGIN = 40 }
 
--- The anchor is searched for, not assumed near the window's corner: Rebind
--- gives a window's outer rectangle, and in windowed mode the border comes
--- between it and the game's own pixels (8 across), and the grid stands 6
--- game pixels in from the left and bottom edges, more on a stretched picture.
-local ANCHOR_REACH = { x = 32, y = 48 }
 -- game pixels a side of a square, and the square that holds the second anchor
 local BLOCK, FAR_ANCHOR = 4, 160
 -- The largest stretch read: 2.25 screen pixels a game pixel, such as 1080
 -- lines on a 2160 screen. The second anchor is searched for past where
 -- square 63 can end at this stretch and short of where it can start at 1.
 local MAX_SCALE = 2.25
+-- The anchor is searched for, not assumed at the window's corner: Rebind
+-- gives a window's outer rectangle, and in windowed mode the border comes
+-- between it and the game's own pixels (8 across), and the grid may stand
+-- up to MAX_MARGIN game pixels in from the left and bottom edges, more on a
+-- stretched picture.
+local ANCHOR_REACH = {
+  x = 16 + math.ceil((grid.MAX_MARGIN + BLOCK) * MAX_SCALE),
+  y = 16 + math.ceil((grid.MAX_MARGIN + BLOCK) * MAX_SCALE),
+}
 -- A scaler blends each edge of a square with its neighbour, so the first
 -- pixel that reads pure magenta sits about this many game pixels inside the
 -- anchor.
@@ -207,6 +213,7 @@ function grid.chat()
     y = top,
     scale = scale,
     row = math.floor(top + BLOCK / 2 * scale),
+    bottom = w.y + w.height,
   }
   anchor = found
   current = value(found, VERSION) == GRID_VERSION
@@ -221,6 +228,18 @@ end
 -- when the window may have moved, such as on returning to the game.
 function grid.lose()
   anchor = nil
+end
+
+-- How far the text panel's top stands above the bottom of the game's
+-- window, in screen pixels, where grid.chat() last found the grid; nil when
+-- it found none. The text sits as far in from the panel's top as from its
+-- left (README "The text panel").
+function grid.panel_top(): number?
+  local at = anchor
+  if not at then
+    return nil
+  end
+  return math.ceil(at.bottom - at.y + (PANEL.above + PANEL.left) * at.scale)
 end
 
 -- Whether a text box has focus right now, in one read at the place

@@ -148,14 +148,7 @@ local spells = NO_SPELLS
 local BLOCK_SIZE = 4
 -- the square, well past the end of the row, that holds the second anchor
 local FAR_ANCHOR = 160
--- the grid's distance from the screen's left and bottom edges, the same on
--- both, so the grid and the panel on it never touch an edge of the screen
-local MARGIN = 6
 local GRID_COLUMNS = 64
--- The squares are the top of a frame this many pixels tall: the pixels under
--- them stay empty, and the panel stands on its top edge where gcdeath looks
--- for it.
-local GRID_ROWS = 6
 -- One square of 3 bits, so it runs 1 to 7 and then starts again at 1: never
 -- 8, which reads as 0.
 local GRID_VERSION = 6
@@ -200,8 +193,17 @@ local TEXT_ROWS = 2 * #TEXT_UNITS + 1
 local frame = CreateFrame("Frame", "gcdeathFrame", UIParent)
 frame:SetIgnoreParentScale(true)
 frame:SetFrameStrata("TOOLTIP")
-frame:SetPoint("BOTTOMLEFT", MARGIN, MARGIN)
-frame:SetSize(BLOCK_SIZE * GRID_COLUMNS, GRID_ROWS)
+frame:SetSize(BLOCK_SIZE * GRID_COLUMNS, BLOCK_SIZE)
+
+-- The grid sits in the screen's bottom-left corner, gcdeathMargin pixels in
+-- from the left and bottom edges (0 unless set). It is saved, and set by
+-- /gcdeath margin N, which the Rebind script sends when its Grid margin
+-- option changes.
+local function place()
+    frame:ClearAllPoints()
+    frame:SetPoint("BOTTOMLEFT", gcdeathMargin or 0, gcdeathMargin or 0)
+end
+place()
 
 local blocks = {}
 local function newBlock(i)
@@ -368,19 +370,15 @@ local UNIT_CHANGED = {
 -- another unit, but a secret may be truth-tested and displayed.
 local function castName(unit) return UnitCastingInfo(unit) or UnitChannelInfo(unit) end
 
--- The panel is a flat frame: a 1 pixel grey hairline round the text rows on
--- a flat near-black body. Only glyphs sit behind the text, so the OCR sees
--- white on one flat colour, with no texture or divider to misread as a letter.
+-- The panel is one flat near-black block standing on the squares, its left
+-- edge on square 0's. Only glyphs sit behind the text, so the OCR sees white
+-- on one flat colour, with no texture or divider to misread as a letter.
 local panelFrame = CreateFrame("Frame", nil, frame)
-panelFrame:SetPoint("BOTTOMLEFT", 0, GRID_ROWS)
+panelFrame:SetPoint("BOTTOMLEFT", 0, BLOCK_SIZE)
 panelFrame:SetSize(TEXT_WIDTH + 2 * PANEL_INSET, TEXT_ROW * TEXT_ROWS + 2 * PANEL_INSET)
-local panelEdge = panelFrame:CreateTexture(nil, "BACKGROUND")
-panelEdge:SetColorTexture(0.227, 0.247, 0.275)
-panelEdge:SetAllPoints()
-local panelBody = panelFrame:CreateTexture(nil, "BACKGROUND", nil, 1)
+local panelBody = panelFrame:CreateTexture(nil, "BACKGROUND")
 panelBody:SetColorTexture(0.063, 0.071, 0.078)
-panelBody:SetPoint("TOPLEFT", 1, -1)
-panelBody:SetPoint("BOTTOMRIGHT", -1, 1)
+panelBody:SetAllPoints()
 local textPanel = CreateFrame("Frame", nil, panelFrame)
 textPanel:SetPoint("TOPLEFT", PANEL_INSET, -PANEL_INSET)
 textPanel:SetSize(TEXT_WIDTH, TEXT_ROW * TEXT_ROWS)
@@ -418,6 +416,11 @@ local shown = nil
 SLASH_GCDEATH1 = "/gcdeath"
 SlashCmdList.GCDEATH = function(message)
     local command, values = message:match("^(%S*)%s*(.-)$")
+    if command == "margin" then
+        gcdeathMargin = tonumber(values) or 0
+        place()
+        return
+    end
     if command ~= "show" then
         shown = nil
         return
@@ -658,6 +661,8 @@ end
 local function onEvent(_, event, first, second, third)
     if event == "PLAYER_LOGIN" then
         spells = CLASS_SPELLS[select(2, UnitClass("player"))] or NO_SPELLS
+        -- saved variables are loaded by now
+        place()
         -- after the other addons' login notices, so it is the last thing loaded
         C_Timer.After(6, announce)
         return
