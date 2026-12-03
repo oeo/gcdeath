@@ -34,92 +34,56 @@
 
 ```
 
-Your keys, but smarter. gcdeath is a **[Rebind](https://rebind.gg)** package
-for WoW Forever: it presses keys for you, and a small in-game addon tells it
-what is going on in the fight, so it presses the right ones.
+Your keys, but smarter: a **[Rebind](https://rebind.gg)** package for WoW Forever
+that presses keys for you, told what the fight looks like by a tiny addon.
 
 ## ▓▒░ getting started
 
-1. Start **gcdeath** in Rebind and switch to WoW. A welcome notice appears.
-2. Press **F10**, pick **gcdeath addon**, then type `/reload` in WoW.
+1. Start **gcdeath** in Rebind and switch to WoW.
+2. Press **F10**, pick **gcdeath addon**, then type `/reload`.
 3. Hold an ability key. That is Turbo.
 
-Turbo, rotations, Anti-AFK and the Windows key guard work without the addon.
-Everything else needs it.
+Turbo, rotations and Anti-AFK work without the addon.
 
 ## ▓▒░ keys
 
 | Key | Does |
 | - | - |
-| `F10` | Menu: switch features on and off |
+| `F10` | Menu: every feature, on or off |
 | `Left Alt+1` | Plays your recorded rotation |
-| `4` | Priority key: casts what your enemy needs |
-| `C` / `D` | Your interrupt at focus / at mouseover or target (Interrupt on) |
-| `F7` twice | Says goodbye in party chat, then leaves the group |
-| `Enter` / `Esc` | While recording: save / cancel |
-| `Left Ctrl+Left Alt+K` | Rebind's own: stops every script |
+| `4` | Priority key: the curse or dot your enemy is missing |
+| `C` / `D` | Interrupt at focus / at mouseover or target, only when worth it |
+| `F7` twice | Says goodbye in party chat and leaves |
 
-Modifiers are left-side only: `Alt+1` on screen means Left Alt.
+## ▓▒░ how it reads the game
 
-## ▓▒░ features
+The addon paints 4-pixel squares in the bottom-left corner. Rebind finds the
+two magenta anchors with `rb.screen.search_color`, takes the stretch from
+their gap, and reads each square's middle with `rb.screen.pixel_hex`: one bit
+per colour.
 
-- **Turbo**: hold an ability key and it repeats until you let go. A tap is
-  still one press.
-- **Rotation**: pick **Record rotation** in the menu, play, press **Enter**.
-  **Left Alt+1** plays it back once. Four slots. Moving stops it.
-- **Priority key**: one key casts whatever your enemy is missing, such as the
-  right curse, Corruption or Bane of Agony. Clear its key in Options to
-  turn it off.
-- **Interrupt**: your interrupt keys only fire when it is worth it: never at
-  a Warrior, Hunter or Rogue player, never at a bait cast, never with the pet
-  out of range. Works with Seduction too.
-- **Mana guard**: Life Tap (`Left Shift+2`) only goes at 70% mana or less.
-- **Cast guard**: while you summon a demon, your summon keys (`Left Ctrl+1`,
-  `2`, `3`, `E`) do nothing, so a second press cannot cancel it.
-- **Status strip**: target health, a red **EXECUTE**, **CASTING**, and why a
-  key was refused.
-- **More**: clear focus on death, mana fallback keys, pet onto a Tremor
-  Totem, one-key chat lines, leave group, Anti-AFK, Windows key guard. Each
-  is in the menu or Options.
-- **Typing is safe**: while a chat box is open, gcdeath steps aside.
-- **Chat lines** are typed and checked through the clipboard: copied text
-  comes back afterwards, anything else you had copied (an image) does not.
+![The grid, read by rb.screen.pixel_hex](assets/readme/grid.png)
+
+What the game hides from addons, such as an enemy's class or cast, the addon
+writes as text above the squares. Rebind reads each row with `rb.screen.read`
+(OCR at 3x) and snaps the words to known classes and creature types.
+
+![The panel, read by rb.screen.read](assets/readme/panel.png)
+
+*Live screenshots, magnified, marks drawn. Spec: [addon/gcdeath/README.md](addon/gcdeath/README.md).*
 
 ## ▓▒░ settings
 
-Everything lives in Rebind under **Options** (tabs **General**, **Combat**,
-**Group & chat** and **Anti-AFK**), and every setting explains itself there.
-Pick keys that do nothing else in WoW. **Restart the script after changing a
-list or a key.**
-
-The defaults are the author's Warlock setup: Priority key on `4`, spells
-`9=Curse of Weakness`, `4=Curse of the Elements`, `6=Curse of Tongues`,
-`2=Corruption`, `3=Bane of Agony`, Interrupt on `C` / `D`, Totem attack on.
-The macros behind these keys live in BindPad (`/bp load`).
-
-## ▓▒░ classes
-
-Built and tested on a **Warlock**. A **Shadow Priest** setup is in
-`lib/classes.luau`, untested.
-
-To add a class, list its spells and interrupt gates in `lib/classes.luau`
-and in the addon's `CLASS_SPELLS` (`addon/gcdeath/gcdeath.lua`, which also
-lists the casts the Cast guard protects), the same spells in the same order
-(at most 7 spells and 2 gates). Then install the addon from the
-menu, `/reload` and restart the script.
+Rebind **Options**; every setting explains itself. Restart after changing a
+key or a list. Chat lines go through the clipboard: a copied image is lost.
+Built on a **Warlock**; the Shadow Priest setup in `lib/classes.luau` is untested.
 
 ## ▓▒░ troubleshooting
 
-- **`! gcdeath missing`**: type `/reload`, tick gcdeath (and **Load out of
-  date AddOns**) at character select, and keep WoW's bottom-left corner
-  uncovered.
-- **A key also does something in WoW**: it is bound there too; pick another.
-- **Everything lets keys through after an update**: install the addon from
-  the menu again, `/reload` and restart the script.
-- **The Priority key picks the wrong spell**: the two spell lists under
-  classes are out of step.
-- **An interrupt key did nothing**: the strip says why for a moment;
-  `rebind logs` says the rest.
+- **`! gcdeath missing`**: `/reload`, tick gcdeath at character select, keep
+  the bottom-left corner uncovered.
+- **Keys pass through after an update**: install the addon from the menu
+  again, `/reload`, restart the script.
 
 ## ▓▒░ greetz
 
