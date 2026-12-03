@@ -84,7 +84,7 @@ for each square of the field, in order:
     number = number * 8 + value
 ```
 
-Squares that carry nothing (1 to 5, 15 to 29 and 41) are not drawn, so the
+Squares that carry nothing (1 to 5, 21 to 29 and 41) are not drawn, so the
 game shows through them. Every other square keeps its number, and a channel
 not listed below reads 0.
 
